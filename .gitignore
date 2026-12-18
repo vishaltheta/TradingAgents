@@ -221,3 +221,27 @@ __marimo__/
 # Enterprise env file (secrets) and generated run reports
 .env.enterprise
 reports/
+APIkey.evn
+live_guard_status.json
+portfolio_state.json
+open_positions.json
+closed_positions.json
+*.bak
+*.bak.*
+.backups/
+
+# Runtime preview & guard artifacts
+pre_trade_orders_preview.json
+buy_recommendations.md
+executed_orders.json
+market_signals.json
+mean_reversion_signals.json
+quant_alpha_signals.json
+portfolio_mc_plan.json
+oos_comparison_results.json
+shadow_snapshots.json
+trade_journal.json
+paper_trading_log.csv
+backups/
+logs/
+.DS_Store
