@@ -245,3 +245,10 @@ paper_trading_log.csv
 backups/
 logs/
 .DS_Store
+
+# Local scratch & data
+data/
+untitled.py
+tradingagents/untitled.txt
+AGENTS.md
+CLAUDE.md
