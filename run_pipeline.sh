@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 
+ENV_FILE="${HOME}/.config/tradingagents/env.sh"
+if [ -f "$ENV_FILE" ]; then
+  . "$ENV_FILE"
+fi
+load_gemini_api_key
+
+
 set -e
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 cd "$SCRIPT_DIR"

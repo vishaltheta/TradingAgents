@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
 
+ENV_FILE="${HOME}/.config/tradingagents/env.sh"
+if [ -f "$ENV_FILE" ]; then
+  . "$ENV_FILE"
+fi
+load_gemini_api_key
+
+
 # Stop execution if any command fails
 set -e
 
