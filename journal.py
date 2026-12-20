@@ -182,9 +182,6 @@ def auto_paper_trade():
                 "id": f"{ticker}_{today_str}",
                 "ticker": ticker,
                 "status": "OPEN_PAPER",
-                # TODO: confirm row dict variable name if not 'row'
-                if 'row' in locals() and isinstance(row, dict):
-                    persist_entry_tca(row, build_order_context(row, fx_rate=float(row.get('fx_rate') or 0.92)))
                 "log_date": today_str,
                 "close_date": None,
                 "entry_price": entry_price,
