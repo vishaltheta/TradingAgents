@@ -267,12 +267,10 @@ def auto_paper_trade():
                 exit_px = fallback_px
 
             if exit_reason is not None and exit_px is not None:
-                _exit_px = trade.get('exit_price') or trade.get('exit_price_usd') or trade.get('close_price')
-                if _exit_px is not None:
-                    persist_exit_tca(trade, float(_exit_px))
                 trade["status"] = "CLOSED_PAPER"
-                trade["close_date"] = today_str
                 trade["exit_price"] = exit_px
+                if exit_px is not None:
+                    persist_exit_tca(trade, float(exit_px))
                 trade["simulated_pnl_eur"] = round((exit_px - entry_price) * shares, 2) + 0.0
                 trade["return_pct"] = round(((exit_px - entry_price) / entry_price) * 100, 2)
                 trade["exit_reason"] = exit_reason
