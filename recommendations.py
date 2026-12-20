@@ -17,7 +17,7 @@ _GUARD_STATUS_PATH = _rec_Path("live_guard_status.json")
 
 
 def _check_live_trade_gate(signal_row: dict) -> tuple[bool, str]:
-    """Blocks new entries if live_guard_status.json is halted or quant_score < 78.0."""
+    """Blocks new entries if live_guard_status.json is halted or quant_score < 70.0."""
     if not _GUARD_STATUS_PATH.exists():
         return False, "live_guard_status.json missing; run live_kill_switch.py first"
     try:
