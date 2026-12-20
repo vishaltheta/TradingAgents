@@ -196,6 +196,8 @@ def auto_paper_trade():
                 "return_pct": 0.0,
                 "exit_reason": None,
             }
+            _entry_ctx = build_order_context(paper_entry, fx_rate=float(paper_entry.get('fx_rate') or paper_entry.get('usd_to_eur') or 0.92))
+            persist_entry_tca(paper_entry, _entry_ctx)
 
             journal["trades"].append(paper_entry)
             new_paper_trades += 1
