@@ -92,7 +92,12 @@ def _safe_yf_download(ticker_or_sym: str, period: str = "6mo", timeout_sec: floa
 
     if cache_file.exists():
         try:
-            cached = pd.read_csv(cache_file, index_col=0, parse_dates=True)
+            cached = pd.read_csv(cache_file, index_col=0)
+            if not cached.empty:
+                try:
+                    cached.index = pd.to_datetime(cached.index, format="ISO8601", utc=True).tz_convert("America/New_York")
+                except Exception:
+                    cached.index = pd.to_datetime(cached.index, errors="coerce")
             if cached is not None and not cached.empty:
                 return cached
         except Exception:
