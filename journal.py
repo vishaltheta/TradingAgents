@@ -268,6 +268,7 @@ def auto_paper_trade():
 
             if exit_reason is not None and exit_px is not None:
                 trade["status"] = "CLOSED_PAPER"
+                trade["close_date"] = today_str
                 trade["exit_price"] = exit_px
                 if exit_px is not None:
                     persist_exit_tca(trade, float(exit_px))
