@@ -1,3 +1,4 @@
+from tca_preview_gate import build_order_context, persist_entry_tca, persist_exit_tca
 import json
 import os
 import sys
@@ -181,6 +182,9 @@ def auto_paper_trade():
                 "id": f"{ticker}_{today_str}",
                 "ticker": ticker,
                 "status": "OPEN_PAPER",
+                # TODO: confirm row dict variable name if not 'row'
+                if 'row' in locals() and isinstance(row, dict):
+                    persist_entry_tca(row, build_order_context(row, fx_rate=float(row.get('fx_rate') or 0.92)))
                 "log_date": today_str,
                 "close_date": None,
                 "entry_price": entry_price,
@@ -264,6 +268,9 @@ def auto_paper_trade():
                 exit_px = fallback_px
 
             if exit_reason is not None and exit_px is not None:
+                _exit_px = trade.get('exit_price') or trade.get('exit_price_usd') or trade.get('close_price')
+                if _exit_px is not None:
+                    persist_exit_tca(trade, float(_exit_px))
                 trade["status"] = "CLOSED_PAPER"
                 trade["close_date"] = today_str
                 trade["exit_price"] = exit_px

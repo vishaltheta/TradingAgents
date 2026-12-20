@@ -1,4 +1,5 @@
 from __future__ import annotations
+from tca_preview_gate import build_order_context, evaluate_candidate_tca, persist_entry_tca, persist_exit_tca
 
 import json
 import math
@@ -143,10 +144,31 @@ def _parse_recommendations(md_text: str) -> list[dict]:
     return candidates
 
 
+def _apply_tca_gate(candidates: list[dict], fx_rate: float = 0.92, max_total_bps: float = 120.0) -> list[dict]:
+    gated: list[dict] = []
+    for cand in candidates:
+        if not isinstance(cand, dict):
+            continue
+        eligible, _ctx, breakdown = evaluate_candidate_tca(cand, fx_rate=fx_rate, max_total_bps=max_total_bps)
+        decision = getattr(breakdown, "decision", None)
+        decision_name = getattr(decision, "name", str(decision)) if decision is not None else ("ALLOW" if eligible else "BLOCK")
+        total_bps = getattr(breakdown, "total_cost_bps", None) if not isinstance(breakdown, dict) else breakdown.get("total_cost_bps")
+        enriched = dict(cand)
+        enriched["tca_eligible"] = bool(eligible)
+        enriched["tca_decision"] = decision_name
+        enriched["tca_total_cost_bps"] = total_bps
+        enriched["execution_status"] = "ELIGIBLE" if eligible else "BLOCKED_TCA"
+        gated.append(enriched)
+    return gated
+
 def main() -> int:
     guard = _load_json(GUARD_FILE, {})
     if not guard:
         print(f"[BLOCKED] {GUARD_FILE} missing or empty. Run live_kill_switch.py first.", file=sys.stderr)
+        _fx_rate = float(globals().get('USD_TO_EUR', 0.92) or 0.92)
+        for _key in ('candidates', 'orders', 'preview_orders', 'recommendations'):
+            if isinstance(locals().get(_key), list):
+                locals()[_key][:] = _apply_tca_gate(locals()[_key], fx_rate=_fx_rate)
         return 1
 
     if guard.get("kill_switch_tripped", True) or not guard.get("allow_new_entries", False):
