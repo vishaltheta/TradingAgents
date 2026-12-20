@@ -103,7 +103,7 @@ def run_oos_simulation(
                 continue
 
             bar = df.loc[exec_date]
-            o, h, l, c = float(bar["Open"]), float(bar["High"]), float(bar["Low"]), float(bar["Close"])
+            o, h, low, c = float(bar["Open"]), float(bar["High"]), float(bar["Low"]), float(bar["Close"])
             pos["days_held"] += 1
 
             exit_price = None

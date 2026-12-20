@@ -19,8 +19,10 @@ def verify_news_sentiment(ticker):
             score += sum(1 for w in bullish_words if w in title_lower)
             score -= sum(1 for w in bearish_words if w in title_lower)
 
-        if score > 1: return "BULLISH"
-        if score < -1: return "BEARISH"
+        if score > 1:
+            return "BULLISH"
+        if score < -1:
+            return "BEARISH"
         return "NEUTRAL"
     except Exception:
         return "NEUTRAL"

@@ -10,7 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from state_reconciler import reconcile_state
+from state_reconciler import reconcile_state  # noqa: E402
 
 
 def _write_json(path: Path, payload: object) -> None:

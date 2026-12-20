@@ -77,8 +77,11 @@ def record_daily_snapshot(run_date_str: str | None = None) -> int:
     existing_spx_bars = {str(r.get("benchmark_bar_date")) for r in records if r.get("benchmark_bar_date")}
     existing_snap_dates = {str(r.get("snapshot_date")) for r in records if r.get("snapshot_date")}
 
-    if run_date_str is None and latest_spx_bar:
-        if latest_spx_bar in existing_spx_bars or latest_spx_bar in existing_snap_dates:
+    if (
+        run_date_str is None
+        and latest_spx_bar
+        and (latest_spx_bar in existing_spx_bars or latest_spx_bar in existing_snap_dates)
+    ):
             print(
                 f"[ShadowEval] Skipping duplicate snapshot: latest ^GSPC bar ({latest_spx_bar}) "
                 f"already recorded (total stored: {len(records)})."

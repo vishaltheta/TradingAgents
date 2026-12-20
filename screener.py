@@ -6,6 +6,8 @@ import numpy as np
 import pandas as pd
 import yfinance as yf
 from quant_guards import check_ohlcv_hygiene, _should_skip_empty_signal_overwrite
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+
 
 from signals import evaluate_ticker_signals
 from pathlib import Path
@@ -57,7 +59,6 @@ def _attach_dual_signal_scores(row: dict, df, market_risk_on: bool | None = None
     return row
 
 
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 
 _YF_CACHE_DIR = Path(".cache/yf_bars")
 

@@ -89,8 +89,8 @@ def score_vcp(df: pd.DataFrame, market_risk_on: bool = True) -> dict | None:
 
 
 
-import json as _json
-from pathlib import Path as _Path
+import json as _json  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
 
 _OOS_RESULTS_PATH = _Path("oos_comparison_results.json")
 _MEAN_REV_MIN_SCORE = 80.0

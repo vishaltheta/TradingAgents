@@ -78,7 +78,7 @@ def _parse_recommendations(md_text: str) -> list[dict]:
             cells = [c.strip() for c in row_ln.strip("|").split("|")]
             if len(cells) != len(headers):
                 continue
-            row = dict(zip(headers, cells))
+            row = dict(zip(headers, cells, strict=True))
             ticker = re.sub(r"[^A-Z0-9.\-]", "", (row.get("ticker") or row.get("symbol") or "").upper())
             if not ticker:
                 continue

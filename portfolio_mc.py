@@ -212,8 +212,8 @@ def optimize_mean_variance(returns: pd.DataFrame, risk_free_annual: float = 0.03
     sharpe = (ann_return - risk_free_annual) / ann_vol if ann_vol > 1e-12 else 0.0
 
     return {
-        "weights": {col: round(float(w), 4) for col, w in zip(returns.columns, blended_w)},
-        "raw_mvo_weights": {col: round(float(w), 4) for col, w in zip(returns.columns, weights)},
+        "weights": {col: round(float(w), 4) for col, w in zip(returns.columns, blended_w, strict=True)},
+        "raw_mvo_weights": {col: round(float(w), 4) for col, w in zip(returns.columns, weights, strict=True)},
         "expected_annual_return_pct": round(ann_return * 100.0, 2),
         "expected_annual_volatility_pct": round(ann_vol * 100.0, 2),
         "sharpe_ratio": round(sharpe, 2),
