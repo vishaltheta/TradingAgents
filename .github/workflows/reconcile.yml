@@ -1,0 +1,36 @@
+name: Quant Pipeline Checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  reconcile-and-compile:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Syntax check core modules
+        run: |
+          python -m py_compile \
+            execution_microstructure.py \
+            tca_journal_bridge.py \
+            state_reconciler.py \
+            tests/test_state_reconciliation.py
+
+      - name: Verify state reconciliation invariants
+        run: |
+          python tests/test_state_reconciliation.py
+
+      - name: Validate OPEN_PAPER rows and FX fields
+        run: |
+          python scripts/validate_journal_schema.py --allow-missing-file
