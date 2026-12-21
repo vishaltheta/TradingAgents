@@ -17,8 +17,8 @@ def main() -> int:
         fake_runner.chmod(0o755)
 
         guard_copy = tmp / "logs" / "alert_guard.sh"
-        src = (ROOT / "logs" / "alert_guard.sh").read_text(encoding="utf-8")
-        src = src.replace("/app/logs/run_scheduled_pipeline.sh", str(fake_runner))
+        src = (ROOT / "scripts" / "alert_guard.sh").read_text(encoding="utf-8")
+        src = src.replace(str(fake_runner), str(fake_runner))
         guard_copy.write_text(src, encoding="utf-8")
         guard_copy.chmod(0o755)
 
