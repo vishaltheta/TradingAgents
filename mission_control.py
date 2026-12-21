@@ -201,7 +201,7 @@ def main() -> None:
             ]
             exp_df = pd.DataFrame(exp_rows).groupby("ticker", as_index=False)["notional_usd"].sum()
             st.bar_chart(exp_df.set_index("ticker")["notional_usd"])
-            st.dataframe(exp_df, use_container_width=True, hide_index=True)
+            st.dataframe(exp_df, width="stretch", hide_index=True)
         else:
             st.info("No OPEN_PAPER positions.")
 
@@ -226,7 +226,7 @@ def main() -> None:
     if store_df.empty:
         st.info(f"No DuckDB bars table found at {db_path}.")
     else:
-        st.dataframe(store_df, use_container_width=True, hide_index=True)
+        st.dataframe(store_df, width="stretch", hide_index=True)
 
 
 if __name__ == "__main__":
