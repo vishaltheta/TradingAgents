@@ -101,6 +101,47 @@ def route_approved_orders(
     }
 
 
+def evaluate_and_route(
+    candidates: list[dict[str, Any]],
+    portfolio_equity_usd: float,
+    daily_pnl_pct: float,
+    weekly_pnl_pct: float,
+    regime_posture: str = "RISK_ON",
+    journal_path: str | Path = "trade_journal.json",
+    tca_report_path: str | Path = "logs/tca_feedback_report.json",
+    out_plan_path: str | Path = "logs/broker_routing_plan.json",
+    exec_cfg: ExecutionConfig = ExecutionConfig(),
+    fail_closed_if_missing_tca: bool = True,
+) -> dict[str, Any]:
+    import risk_gate
+
+    decision = risk_gate.evaluate_orders(
+        candidates=candidates,
+        portfolio_equity_usd=portfolio_equity_usd,
+        daily_pnl_pct=daily_pnl_pct,
+        weekly_pnl_pct=weekly_pnl_pct,
+        regime_posture=regime_posture,
+        journal_path=journal_path,
+    )
+    routing = route_approved_orders(
+        orders=decision.approved,
+        tca_report_path=tca_report_path,
+        exec_cfg=exec_cfg,
+        fail_closed_if_missing_tca=fail_closed_if_missing_tca,
+    )
+    payload = {
+        "circuit_breaker_tripped": decision.circuit_breaker_tripped,
+        "risk_reasons": list(decision.reasons),
+        "risk_approved_count": len(decision.approved),
+        "risk_rejected_count": len(decision.rejected),
+        "routing": routing,
+    }
+    out = Path(out_plan_path)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    return payload
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Route risk-gate approved orders after TCA quarantine filter")
     parser.add_argument("--orders-json", required=True, help="JSON list of approved orders or {'orders': [...]}")
