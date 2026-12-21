@@ -1,0 +1,38 @@
+hypotheses:
+  - id: PEAD_POST_EARNINGS_DRIFT
+    setup: post_earnings_gap_continuation
+    forced_participant: mandates_and_institutions
+    mechanism: >
+      Slow institutional re-underwriting after surprise earnings/guidance revisions;
+      analyst revision lags and mandate constraints create multi-day drift.
+    regime_dependency: RISK_ON_OR_SELECTIVE_BREADTH
+    invalidation_criteria:
+      - full_gap_fill_within_2_sessions
+      - spread_gt_35_bps_at_open
+      - negative_walk_forward_sharpe_after_slippage
+    min_oos_trades: 40
+
+  - id: FORCED_DE_RISKING_REVERSION
+    setup: liquidity_shock_oversold_bounce
+    forced_participant: vol_target_and_margin_desks
+    mechanism: >
+      VaR/vol-targeting funds and prime-broker margin calls liquidate regardless of
+      fundamentals, temporarily detaching price from clearing liquidity.
+    regime_dependency: HIGH_VIX_SPIKE_WITH_STABILIZING_BREADTH
+    invalidation_criteria:
+      - credit_spread_widening_accelerating
+      - secondary_dilution_or_halt_risk
+      - monte_carlo_5pct_tail_breaches_max_dd
+    min_oos_trades: 50
+
+  - id: INDEX_REBALANCE_FLOW
+    setup: rebalance_window_imbalance
+    forced_participant: passive_indexers_and_etf_arb
+    mechanism: >
+      Benchmark trackers must match weights near close/effective dates, creating
+      predictable auction and pre-close liquidity demand.
+    regime_dependency: ANY_LIQUID_UNIVERSE
+    invalidation_criteria:
+      - front_running_crowding_erodes_vwap_edge
+      - borrow_or_rebalance_fee_exceeds_drift
+    min_oos_trades: 30
