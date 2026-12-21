@@ -253,3 +253,5 @@ tradingagents/untitled.txt
 AGENTS.md
 CLAUDE.md
 run_agent.py.ipynb
+data/parquet/
+data/market_store.duckdb
