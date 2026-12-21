@@ -41,4 +41,4 @@ services:
       - ./research:/app/research
       - ./trade_journal.json:/app/trade_journal.json
     entrypoint: ["bash", "-lc"]
-    command: ["/app/logs/run_scheduled_pipeline.sh"]
+    command: ["/app/logs/alert_guard.sh"]
