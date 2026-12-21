@@ -38,7 +38,7 @@ def _load_journal(path: Path) -> list[dict[str, Any]]:
 
 
 def _extract_pnl(t: dict[str, Any]) -> float:
-    for key in ("pnl_usd", "realized_pnl_usd", "net_pnl_usd", "gross_pnl_usd"):
+    for key in ("pnl_usd", "simulated_pnl_eur", "simulated_pnl_usd", "realized_pnl_usd", "realized_pnl", "net_pnl_usd", "net_pnl", "gross_pnl_usd", "pnl"):
         val = t.get(key)
         if val is not None and not isinstance(val, bool):
             try:
@@ -123,7 +123,7 @@ def main() -> None:
 
     with st.sidebar:
         st.header("Data Sources")
-        equity_base = st.number_input("Base Equity (USD)", value=100_000.0, step=5_000.0)
+        equity_base = st.number_input("Base Equity (EUR)", value=100_000.0, step=5_000.0)
         rolling_win = st.slider("Rolling Sharpe Window (trades)", min_value=3, max_value=30, value=7)
         journal_path = Path(st.text_input("Journal Path", str(ROOT / "trade_journal.json")))
         db_path = Path(st.text_input("DuckDB Path", str(ROOT / "data/market_store.duckdb")))
@@ -145,7 +145,7 @@ def main() -> None:
 
     # Top KPI strip
     c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric("Current Equity", f"${equity_base + realized_pnl:,.2f}", f"{realized_pnl:+,.2f} USD")
+    c1.metric("Current Equity", f"${equity_base + realized_pnl:,.2f}", f"{realized_pnl:+,.2f} EUR")
     c2.metric("Open Exposure", f"${open_exposure:,.2f}", f"{len(open_pos)} positions")
     c3.metric("Closed Trades", str(len(closed)))
     c4.metric("Circuit Breaker", "TRIPPED" if breaker else "ARMED")
