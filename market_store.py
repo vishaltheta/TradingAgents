@@ -67,8 +67,8 @@ class MarketStore:
                     ) AS rn
                 FROM read_parquet(?, union_by_name=true)
                 WHERE UPPER(REPLACE(REPLACE(symbol, '/', '_'), '^', 'IDX_')) = ?
-                  AND bar_date <= CAST(? AS DATE)
-                  AND bar_date >= CAST(? AS DATE) - INTERVAL (? || ' days')
+                  AND CAST(bar_date AS DATE) <= CAST(? AS DATE)
+                  AND CAST(bar_date AS DATE) >= CAST(? AS DATE) - INTERVAL (? || ' days')
             )
             SELECT bar_date, Open, High, Low, Close, Volume, source, ingested_at_utc
             FROM ranked
