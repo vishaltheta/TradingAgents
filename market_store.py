@@ -26,11 +26,16 @@ class MarketStore:
     ) -> Path:
         ts = ingested_at or datetime.now(timezone.utc)
         rec = df.copy()
-        idx = pd.to_datetime(rec.index, utc=True)
+        raw_idx = pd.to_datetime(rec.index)
+        idx = raw_idx.tz_localize("UTC") if raw_idx.tz is None else raw_idx.tz_convert("UTC")
+        if (idx.hour == 0).all() and (idx.minute == 0).all():
+            bar_dates = idx.strftime("%Y-%m-%d")
+        else:
+            bar_dates = idx.tz_convert("America/New_York").strftime("%Y-%m-%d")
         rec = rec.assign(
             symbol=symbol.upper(),
             source=source,
-            bar_date=idx.tz_convert("America/New_York").date.astype(str),
+            bar_date=bar_dates,
             bar_ts_utc=idx,
             ingested_at_utc=ts,
         )
