@@ -54,20 +54,24 @@ def route_approved_orders(
     routed: list[dict[str, Any]] = []
 
     for order in orders:
+        hypothesis_id = str(order.get("hypothesis_id") or "").strip()
         strategy = str(order.get("strategy") or order.get("setup") or "default")
+        lookup_key = hypothesis_id or strategy
         ticker = str(order.get("ticker", "")).upper()
 
-        if "__ALL__" in quarantined or strategy in quarantined:
+        matched_keys = {k for k in (hypothesis_id, strategy) if k and k in quarantined}
+        if "__ALL__" in quarantined or matched_keys:
             skipped.append(
                 {
                     "ticker": ticker,
                     "strategy": strategy,
+                    "hypothesis_id": hypothesis_id or None,
                     "reason": "tca_report_missing_or_corrupt" if "__ALL__" in quarantined else "quarantined_strategy",
                 }
             )
             continue
 
-        mult = multipliers.get(strategy, 1.0)
+        mult = multipliers.get(hypothesis_id, multipliers.get(strategy, 1.0))
         if mult <= 0.0:
             skipped.append({"ticker": ticker, "strategy": strategy, "reason": "sizing_multiplier_zero"})
             continue
@@ -84,6 +88,8 @@ def route_approved_orders(
             {
                 "ticker": ticker,
                 "strategy": strategy,
+                "hypothesis_id": hypothesis_id or None,
+                "lookup_key": lookup_key,
                 "sizing_multiplier": mult,
                 "broker_target": exec_cfg.broker_hint,
                 "execution_mode": "BROKER_STAGED" if paper_exec_enabled else "DRY_RUN_BLOCKED",
