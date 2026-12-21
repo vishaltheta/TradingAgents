@@ -303,3 +303,39 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# === PILLAR1_PIT_FEEDS ===
+import os as _os
+from datetime import datetime as _dt, timezone as _tz
+from data_contracts import ContractConfig as _ContractConfig
+from data_feeds import fetch_bars_with_fallback as _fetch_bars_with_fallback
+from market_store import MarketStore as _MarketStore
+
+_PIT_STORE: _MarketStore | None = None
+
+def pit_feeds_enabled() -> bool:
+    return _os.getenv("ENABLE_PIT_FEEDS", "0").strip().lower() in ("1", "true", "yes", "on")
+
+def fetch_screener_bars(symbol: str, as_of_date: str | None = None, lookback_days: int = 400):
+    """
+    Feature-flagged PIT-safe bar loader for screener.py.
+    When ENABLE_PIT_FEEDS=1, routes through data_feeds -> data_contracts -> MarketStore.
+    Returns (df, source, diagnostics).
+    """
+    global _PIT_STORE
+    if not pit_feeds_enabled():
+        return None, "legacy_disabled", []
+    if _PIT_STORE is None:
+        _PIT_STORE = _MarketStore()
+    eff_date = as_of_date or _dt.now(_tz.utc).strftime("%Y-%m-%d")
+    cfg = _ContractConfig(
+        max_abs_return=float(_os.getenv("PIT_MAX_ABS_RETURN", "0.80")),
+        max_gap_days=int(_os.getenv("PIT_MAX_GAP_DAYS", "7")),
+        quarantine_spikes=_os.getenv("PIT_QUARANTINE_SPIKES", "0").strip().lower() in ("1", "true", "yes"),
+    )
+    return _fetch_bars_with_fallback(
+        symbol=symbol,
+        as_of_date=eff_date,
+        store=_PIT_STORE,
+        cfg=cfg,
+    )
