@@ -1,36 +1,44 @@
 services:
-  tradingagents:
-    build: .
-    env_file:
-      - .env
-    volumes:
-      - tradingagents_data:/home/appuser/.tradingagents
-    tty: true
-    stdin_open: true
-
-  ollama:
-    image: ollama/ollama:latest
-    volumes:
-      - ollama_data:/root/.ollama
-    profiles:
-      - ollama
-
-  tradingagents-ollama:
-    build: .
-    env_file:
-      - .env
+  mission-control:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tradingagents-mission-control
+    restart: unless-stopped
     environment:
-      - TRADINGAGENTS_LLM_PROVIDER=ollama
-      - OLLAMA_BASE_URL=http://ollama:11434/v1
+      TZ: Europe/Berlin
+      ENABLE_PIT_FEEDS: ${ENABLE_PIT_FEEDS:-0}
+      ENABLE_PAPER_EXEC: ${ENABLE_PAPER_EXEC:-0}
+    ports:
+      - "8501:8501"
     volumes:
-      - tradingagents_data:/home/appuser/.tradingagents
-    depends_on:
-      - ollama
-    tty: true
-    stdin_open: true
-    profiles:
-      - ollama
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./research:/app/research
+      - ./trade_journal.json:/app/trade_journal.json
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8501/_stcore/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 
-volumes:
-  tradingagents_data:
-  ollama_data:
+  pipeline-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: tradingagents-pipeline-runner
+    profiles: ["ops"]
+    environment:
+      TZ: Europe/Berlin
+      ENABLE_PIT_FEEDS: ${ENABLE_PIT_FEEDS:-0}
+      ENABLE_PAPER_EXEC: ${ENABLE_PAPER_EXEC:-0}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+      - ./research:/app/research
+      - ./trade_journal.json:/app/trade_journal.json
+    entrypoint: ["bash", "-lc"]
+    command: ["/app/logs/run_scheduled_pipeline.sh"]

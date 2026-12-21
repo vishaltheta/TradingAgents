@@ -1,28 +1,37 @@
-FROM python:3.12-slim AS builder
+FROM python:3.11-slim AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+    PYTHONUNBUFFERED=1 \
+    TZ=Europe/Berlin \
+    PIP_NO_CACHE_DIR=1
 
-RUN python -m venv /opt/venv
-ENV PATH="/opt/venv/bin:$PATH"
+WORKDIR /app
 
-WORKDIR /build
-COPY . .
-RUN pip install --no-cache-dir .
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    bash \
+    ca-certificates \
+    curl \
+    tzdata \
+    && rm -rf /var/lib/apt/lists/*
 
-FROM python:3.12-slim
+COPY requirements.txt* /app/
+RUN if [ -f /app/requirements.txt ]; then \
+      pip install --upgrade pip && pip install -r /app/requirements.txt; \
+    else \
+      pip install --upgrade pip && pip install \
+        duckdb \
+        numpy \
+        pandas \
+        pyarrow \
+        pyyaml \
+        streamlit; \
+    fi
 
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+COPY . /app
 
-COPY --from=builder /opt/venv /opt/venv
-ENV PATH="/opt/venv/bin:$PATH"
+RUN mkdir -p /app/logs /app/data/universes \
+    && chmod +x /app/logs/*.sh 2>/dev/null || true
 
-RUN useradd --create-home appuser \
- && install -d -m 0755 -o appuser -g appuser /home/appuser/.tradingagents
-USER appuser
-WORKDIR /home/appuser/app
+EXPOSE 8501
 
-COPY --from=builder --chown=appuser:appuser /build .
-
-ENTRYPOINT ["tradingagents"]
+CMD ["streamlit", "run", "mission_control.py", "--server.address=0.0.0.0", "--server.port=8501"]
