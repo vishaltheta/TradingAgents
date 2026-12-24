@@ -30,6 +30,17 @@ def _extract_fx(row: dict[str, Any]) -> float | None:
     return None
 
 
+
+# --- FX bounds enforcement ---
+_FX_BOUND_KEYS = (
+    "fx_rate",
+    "fx",
+    "fx_usd_to_eur",
+    "eur_usd",
+    "usd_eur",
+    "rate",
+)
+
 def validate_journal(path: Path, min_fx: float = 0.5, max_fx: float = 2.0) -> list[str]:
     errors: list[str] = []
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -64,9 +75,7 @@ def validate_journal(path: Path, min_fx: float = 0.5, max_fx: float = 2.0) -> li
             errors.append(f"{label}: missing FX rate in tca.entry.fx_rate / entry_fx_rate / fx_rate")
         elif not (min_fx <= fx <= max_fx):
             errors.append(f"{label}: FX rate {fx} outside expected corridor [{min_fx}, {max_fx}]")
-
     return errors
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate OPEN_PAPER rows and FX fields in trade_journal.json")

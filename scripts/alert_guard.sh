@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DEFAULT_ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="${ROOT_DIR:-$DEFAULT_ROOT_DIR}"
 cd "$ROOT_DIR"
 
 RUN_CMD=(/app/logs/run_scheduled_pipeline.sh)
@@ -24,22 +25,46 @@ if grep -qiE "CIRCUIT_BREAKER|circuit_breaker_tripped.*true|STALE_PIT|missing_pi
   ALERTS+=("risk_or_pit_guard_triggered")
 fi
 
+
+# --- staleness_guard_v1 ---
+MAX_ARTIFACT_AGE_SEC="${MAX_ARTIFACT_AGE_SEC:-93600}"
+NOW_EPOCH="$(date +%s)"
+for f in "logs/broker_routing_plan.json" "logs/tca_feedback_report.json"; do
+  if [ ! -f "$f" ]; then
+    ALERTS+=("missing_artifact=$(basename "$f")")
+  else
+    MTIME_EPOCH="$(stat -f %m "$f" 2>/dev/null || stat -c %Y "$f" 2>/dev/null || echo 0)"
+    AGE_SEC=$((NOW_EPOCH - MTIME_EPOCH))
+    if [ "$AGE_SEC" -gt "$MAX_ARTIFACT_AGE_SEC" ]; then
+      ALERTS+=("stale_artifact=$(basename "$f"):age_sec=${AGE_SEC}")
+    fi
+  fi
+done
+
+# --- alert_failure_log_v1 ---
+ALERT_FAIL_LOG="${ALERT_FAIL_LOG:-logs/alert_guard_failures.log}"
+record_alert_failure() {
+  local sink="$1" rc="$2"
+  mkdir -p "$(dirname "$ALERT_FAIL_LOG")"
+  printf '%s sink=%s rc=%s\n' "$(date -u +%FT%TZ)" "$sink" "$rc" >> "$ALERT_FAIL_LOG"
+}
 if [ "${#ALERTS[@]}" -gt 0 ]; then
   MSG="TradingAgents ALERT (TZ=Europe/Berlin): ${ALERTS[*]}"
   printf '%s %s\n' "$(date -u +%FT%TZ)" "$MSG" >> logs/alerts.log
 
   if [ -x logs/notify_pipeline.sh ]; then
-    ALERT_MSG="$MSG" PIPELINE_EXIT_CODE="$RC" bash logs/notify_pipeline.sh || true
+    set +e; ALERT_MSG="$MSG" PIPELINE_EXIT_CODE="$RC" bash logs/notify_pipeline.sh; NOTIFY_RC=$?; set -e; [ "$NOTIFY_RC" -ne 0 ] && record_alert_failure "notify_pipeline" "$NOTIFY_RC"
   fi
 
   if [ -n "${DISCORD_WEBHOOK_URL:-}" ]; then
-    curl -fsS -X POST -H "Content-Type: application/json" \
-      -d "{\"content\":\"${MSG}\"}" \
-      "$DISCORD_WEBHOOK_URL" >/dev/null 2>&1 || true
+    set +e
+    curl -fsS -m 10 -X POST -H "Content-Type: application/json" -d "{\"content\":\"$MSG\"}" "$DISCORD_WEBHOOK_URL" >/dev/null 2>&1
+    DC_RC=$?
+    set -e
+    [ "$DC_RC" -ne 0 ] && record_alert_failure "discord" "$DC_RC"
   fi
-
   if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
-    curl -fsS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+    set +e; curl -fsS -m 10 -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=$MSG" >/dev/null 2>&1; TG_RC=$?; set -e; [ "$TG_RC" -ne 0 ] && record_alert_failure "telegram" "$TG_RC"
       -d "chat_id=${TELEGRAM_CHAT_ID}" \
       --data-urlencode "text=${MSG}" >/dev/null 2>&1 || true
   fi

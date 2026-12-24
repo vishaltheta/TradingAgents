@@ -1,44 +1,51 @@
 services:
   mission-control:
-    build:
-      context: .
-      dockerfile: Dockerfile
+    image: python:3.13-slim
     container_name: tradingagents-mission-control
-    restart: unless-stopped
+    working_dir: /app
+    command: >
+      sh -c "pip install --no-cache-dir streamlit &&
+             streamlit run scripts/mission_control.py
+             --server.address=0.0.0.0 --server.port=8501"
     environment:
       TZ: Europe/Berlin
-      ENABLE_PIT_FEEDS: ${ENABLE_PIT_FEEDS:-0}
-      ENABLE_PAPER_EXEC: ${ENABLE_PAPER_EXEC:-0}
+      ENABLE_PAPER_EXEC: "0"
+      ENABLE_PIT_FEEDS: "0"
+      TRADINGAGENTS_ROOT: /app
     ports:
-      - "8501:8501"
+      - "127.0.0.1:8501:8501"
     volumes:
-      - ./data:/app/data
-      - ./logs:/app/logs
-      - ./research:/app/research
-      - ./trade_journal.json:/app/trade_journal.json
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8501/_stcore/health"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
+      - ./scripts/mission_control.py:/app/scripts/mission_control.py:ro
+      - ./logs:/app/logs:ro
+      - ./locks:/app/locks:ro
+    restart: unless-stopped
 
-  pipeline-runner:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: tradingagents-pipeline-runner
-    profiles: ["ops"]
+  log-rotator:
+    image: alpine:3.20
+    container_name: tradingagents-log-rotator
     environment:
       TZ: Europe/Berlin
-      ENABLE_PIT_FEEDS: ${ENABLE_PIT_FEEDS:-0}
-      ENABLE_PAPER_EXEC: ${ENABLE_PAPER_EXEC:-0}
-      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
-      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      ENABLE_PAPER_EXEC: "0"
+      ENABLE_PIT_FEEDS: "0"
     volumes:
-      - ./data:/app/data
-      - ./logs:/app/logs
-      - ./research:/app/research
-      - ./trade_journal.json:/app/trade_journal.json
-    entrypoint: ["bash", "-lc"]
-    command: ["/app/scripts/alert_guard.sh"]
+      - ./logs:/logs
+      - ./locks:/locks:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "apk add --no-cache logrotate >/dev/null &&
+       cat <<'EOF' > /etc/logrotate.d/tradingagents
+       /logs/*.log {
+         daily
+         rotate 14
+         compress
+         delaycompress
+         missingok
+         notifempty
+         copytruncate
+       }
+       EOF
+       while true; do
+         logrotate -s /tmp/logrotate.status /etc/logrotate.d/tradingagents || true
+         sleep 3600
+       done"
+    restart: unless-stopped

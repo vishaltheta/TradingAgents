@@ -65,3 +65,9 @@ def mock_llm_client():
         return_value=client,
     ):
         yield client
+
+
+@pytest.fixture
+def tmp(tmp_path):
+    """Compatibility alias for tests authored with a `tmp` path fixture."""
+    return tmp_path
