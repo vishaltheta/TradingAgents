@@ -106,9 +106,21 @@ else:
 # Guard state
 guard_path = root / "live_guard_status.json"
 guard = load_json(guard_path)
+try:
+    guard_max_age_hours = float(os.environ.get("LIVE_GUARD_MAX_AGE_HOURS", "72"))
+except (TypeError, ValueError):
+    guard_max_age_hours = 72.0
+guard_age = file_age_hours(guard_path)
+guard_stale = (
+    isinstance(guard, dict)
+    and guard_age is not None
+    and guard_age > guard_max_age_hours
+)
 guard_state = {
     "exists": isinstance(guard, dict),
-    "age_hours": file_age_hours(guard_path),
+    "age_hours": guard_age,
+    "max_age_hours": guard_max_age_hours,
+    "stale": guard_stale,
     "kill_switch_tripped": guard.get("kill_switch_tripped") if isinstance(guard, dict) else None,
     "allow_new_entries": guard.get("allow_new_entries") if isinstance(guard, dict) else None,
 }
@@ -120,6 +132,12 @@ else:
         f"[OK]   live_guard_status.json (age={guard_state['age_hours']}h) "
         f"kill_switch_tripped={guard_state['kill_switch_tripped']} allow_new_entries={guard_state['allow_new_entries']}"
     )
+    if guard_stale:
+        warnings += 1
+        print(
+            f"[WARN] live_guard_status.json age={guard_age}h exceeds "
+            f"LIVE_GUARD_MAX_AGE_HOURS={guard_max_age_hours:g}h"
+        )
 
 # Correlations age & ticker count
 corr_path = root / "risk" / "correlations.json"
@@ -219,19 +237,3 @@ status = summary["healthcheck"]["status"]
 print(f"SUMMARY: {status} (failures={failures}, warnings={warnings})")
 sys.exit(1 if failures else 0)
 PY
-check_live_guard_age() {
-  local guard_file="${1:-live_guard_status.json}"
-  local max_hours="${LIVE_GUARD_MAX_AGE_HOURS:-72}"
-  [ -f "$guard_file" ] || return 0
-
-  python3 - "$guard_file" "$max_hours" <<'PYEOF'
-import os, sys, time
-path = sys.argv[1]
-max_h = float(sys.argv[2])
-age_h = (time.time() - os.path.getmtime(path)) / 3600.0
-if age_h > max_h:
-    print(f"[WARN] live_guard_status.json age={age_h:.2f}h exceeds max={max_h:.2f}h")
-    sys.exit(1)
-sys.exit(0)
-PYEOF
-}

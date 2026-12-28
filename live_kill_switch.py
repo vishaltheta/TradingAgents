@@ -4,6 +4,9 @@ from datetime import date, datetime, timezone
 import json
 import math
 from pathlib import Path
+import tempfile
+import sqlite3
+import os
 
 MAX_DAILY_LOSS_PCT = 2.0      # Halt new live entries if daily loss >= 2.0%
 MAX_WEEKLY_LOSS_PCT = 5.0     # Halt new live entries if rolling/UTC-week loss >= 5.0%
@@ -61,11 +64,82 @@ def reconcile_state(local_state: dict, local_positions: list[dict], broker_snaps
     return issues
 
 
+def _atomic_write_json(path_str: str, payload: dict) -> None:
+    target = Path(path_str)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", dir=str(target.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2)
+            fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, target)
+    except Exception:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+        raise
+
+
+def _load_positions_strict(positions_file: str) -> tuple[list[dict], list[str]]:
+    path = Path(positions_file)
+    if not path.exists():
+        return [], [f"Missing required {positions_file} (fail-closed)"]
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return [], [f"Unreadable/invalid {positions_file}: {exc}"]
+    if not isinstance(data, list):
+        return [], [f"Invalid {positions_file}: expected JSON list"]
+    return data, []
+
+
+def _reconcile_oms_positions(
+    local_positions: list[dict],
+    oms_db_path: str = "warehouse/oms.sqlite",
+) -> list[str]:
+    db_path = Path(oms_db_path)
+    if not db_path.exists():
+        return [f"Missing OMS ledger {oms_db_path} (fail-closed)"]
+
+    local_map: dict[str, float] = {}
+    for pos in local_positions:
+        sym = str(pos.get("ticker", "")).strip().upper()
+        shares = float(pos.get("shares", 0.0) or 0.0)
+        if sym and abs(shares) > 1e-9:
+            local_map[sym] = local_map.get(sym, 0.0) + shares
+
+    uri = f"file:{db_path.resolve()}?mode=ro"
+    oms_map: dict[str, float] = {}
+    try:
+        con = sqlite3.connect(uri, uri=True)
+        con.row_factory = sqlite3.Row
+        try:
+            rows = con.execute(
+                "SELECT ticker, shares FROM positions WHERE COALESCE(shares, 0) != 0"
+            ).fetchall()
+        finally:
+            con.close()
+    except Exception as exc:
+        return [f"OMS ledger read error ({oms_db_path}): {exc}"]
+
+    for row in rows:
+        sym = str(row["ticker"] or "").strip().upper()
+        shares = float(row["shares"] or 0.0)
+        if sym and abs(shares) > 1e-9:
+            oms_map[sym] = oms_map.get(sym, 0.0) + shares
+
+    if local_map != oms_map:
+        return [f"OMS position mismatch: json={local_map} vs oms.sqlite={oms_map}"]
+    return []
+
+
 def evaluate_live_kill_switches(
     state_file: str = "portfolio_state.json",
     positions_file: str = "open_positions.json",
     broker_snapshot_file: str = "broker_snapshot.json",
     output_file: str = "live_guard_status.json",
+    oms_db_path: str = "warehouse/oms.sqlite",
 ) -> dict:
     now = datetime.now(timezone.utc)
     today_str = now.date().isoformat()
@@ -97,8 +171,9 @@ def evaluate_live_kill_switches(
     state["updated_at"] = now.isoformat(timespec="seconds")
     Path(state_file).write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
 
-    raw_positions = _load_json(positions_file, [])
-    open_positions = raw_positions if isinstance(raw_positions, list) else []
+    open_positions, pos_errors = _load_positions_strict(positions_file)
+    resolved_oms_db = os.environ.get("TRADINGAGENTS_OMS_DB", oms_db_path)
+    oms_errors = _reconcile_oms_positions(open_positions, oms_db_path=resolved_oms_db)
     broker_snapshot = _load_json(broker_snapshot_file, None)
 
     daily_loss_pct = _pct_loss(float(daily_ref), current_equity)
@@ -108,6 +183,8 @@ def evaluate_live_kill_switches(
     recon_issues = reconcile_state(state, open_positions, broker_snapshot if isinstance(broker_snapshot, dict) else None)
 
     reasons: list[str] = []
+    reasons.extend(pos_errors)
+    reasons.extend(oms_errors)
     if not (math.isfinite(current_equity) and current_equity > 0):
         reasons.append("Invalid or non-positive current_equity")
     if daily_loss_pct >= MAX_DAILY_LOSS_PCT:
@@ -119,7 +196,8 @@ def evaluate_live_kill_switches(
     if recon_issues:
         reasons.extend(recon_issues)
 
-    allow_new_entries = (len(reasons) == 0) and (available_slots > 0)
+    ledger_unhealthy = bool(pos_errors or oms_errors)
+    allow_new_entries = (not ledger_unhealthy) and (len(reasons) == 0) and (available_slots > 0)
     if not reasons and available_slots == 0:
         reasons.append(f"Max open positions reached ({len(open_positions)}/{MAX_OPEN_POSITIONS})")
 
@@ -136,7 +214,7 @@ def evaluate_live_kill_switches(
         "available_slots": available_slots,
         "reasons": reasons,
     }
-    Path(output_file).write_text(json.dumps(status, indent=2) + "\n", encoding="utf-8")
+    _atomic_write_json(output_file, status)
     return status
 
 

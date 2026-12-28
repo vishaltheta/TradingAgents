@@ -151,3 +151,125 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+# --- threshold parity checks (8% drawdown / 5% weekly loss) ---
+def test_drawdown_and_weekly_loss_thresholds_match_kill_switch(tmp_path: Path) -> None:
+    from datetime import datetime, timezone
+    import json
+    import state_reconciler
+
+    assert state_reconciler.MAX_DRAWDOWN_PCT == 8.0
+    assert state_reconciler.MAX_WEEKLY_LOSS_PCT == 5.0
+
+    now = datetime.now(timezone.utc)
+    today_str = now.strftime("%Y-%m-%d")
+    iso_year, iso_week, _ = now.isocalendar()
+    week_key = f"{iso_year}-W{iso_week:02d}"
+
+    # 1. Sub-threshold control: 4% drawdown & 4% weekly loss (with daily limit raised out of the way)
+    sub_dir = tmp_path / "sub_threshold"
+    sub_dir.mkdir()
+    (sub_dir / "trade_journal.json").write_text(
+        json.dumps([
+            {
+                "status": "CLOSED_PAPER",
+                "simulated_pnl_eur": -400.0,
+            }
+        ]),
+        encoding="utf-8",
+    )
+    (sub_dir / "portfolio_state.json").write_text(
+        json.dumps({
+            "peak_equity": 10000.0,
+            "daily_anchor_date": today_str,
+            "daily_start_equity": 10000.0,
+            "weekly_anchor_key": week_key,
+            "weekly_start_equity": 10000.0,
+        }),
+        encoding="utf-8",
+    )
+    _, guard_ok = state_reconciler.reconcile_state(
+        repo_dir=sub_dir,
+        starting_equity=10000.0,
+        daily_loss_limit_pct=10.0,
+    )
+    assert guard_ok["drawdown_pct"] == 4.0
+    assert guard_ok["weekly_loss_pct"] == 4.0
+    assert guard_ok["kill_switch_tripped"] is False
+    assert guard_ok["allow_new_entries"] is True
+
+    # 2. Exact 8% drawdown breach
+    dd_dir = tmp_path / "drawdown_8pct"
+    dd_dir.mkdir()
+    (dd_dir / "trade_journal.json").write_text(
+        json.dumps([
+            {
+                "status": "CLOSED_PAPER",
+                "simulated_pnl_eur": -800.0,
+            }
+        ]),
+        encoding="utf-8",
+    )
+    (dd_dir / "portfolio_state.json").write_text(
+        json.dumps({
+            "peak_equity": 10000.0,
+            "daily_anchor_date": today_str,
+            "daily_start_equity": 10000.0,
+            "weekly_anchor_key": week_key,
+            "weekly_start_equity": 10000.0,
+        }),
+        encoding="utf-8",
+    )
+    _, guard_dd = state_reconciler.reconcile_state(
+        repo_dir=dd_dir,
+        starting_equity=10000.0,
+        daily_loss_limit_pct=20.0,
+    )
+    assert guard_dd["drawdown_pct"] == 8.0
+    assert guard_dd["kill_switch_tripped"] is True
+    assert guard_dd["allow_new_entries"] is False
+    assert any("max_drawdown" in r and "8.00%" in r for r in guard_dd["reasons"])
+
+    # 3. Exact 5% weekly loss breach (legacy 7% would have missed this)
+    wk_dir = tmp_path / "weekly_5pct"
+    wk_dir.mkdir()
+    (wk_dir / "trade_journal.json").write_text(
+        json.dumps([
+            {
+                "status": "CLOSED_PAPER",
+                "simulated_pnl_eur": -500.0,
+            }
+        ]),
+        encoding="utf-8",
+    )
+    (wk_dir / "portfolio_state.json").write_text(
+        json.dumps({
+            "peak_equity": 10000.0,
+            "daily_anchor_date": today_str,
+            "daily_start_equity": 10000.0,
+            "weekly_anchor_key": week_key,
+            "weekly_start_equity": 10000.0,
+        }),
+        encoding="utf-8",
+    )
+    _, guard_wk = state_reconciler.reconcile_state(
+        repo_dir=wk_dir,
+        starting_equity=10000.0,
+        daily_loss_limit_pct=20.0,
+    )
+    assert guard_wk["weekly_loss_pct"] == 5.0
+    assert guard_wk["kill_switch_tripped"] is True
+    assert guard_wk["allow_new_entries"] is False
+    assert any("weekly_loss_limit" in r and "5.00%" in r for r in guard_wk["reasons"])
+
+
+def test_daily_loss_threshold_matches_kill_switch() -> None:
+    import inspect
+    import live_kill_switch
+    import state_reconciler
+
+    assert state_reconciler.MAX_DAILY_LOSS_PCT == live_kill_switch.MAX_DAILY_LOSS_PCT == 2.0
+
+    sig = inspect.signature(state_reconciler.reconcile_state)
+    default_daily = sig.parameters["daily_loss_limit_pct"].default
+    assert default_daily == state_reconciler.MAX_DAILY_LOSS_PCT

@@ -132,7 +132,7 @@ def evaluate_pre_trade(root: pathlib.Path, order: dict[str, Any], now_ts: float)
             multiplier = float(tier.get("sizing_multiplier", 1.0))
             block_buys = bool(tier.get("block_new_buys", False))
     if side == "BUY" and block_buys:
-        reasons.append(f"DRAWDOWN_BUY_FREEZE:{dd_pct:.2%}")
+        reasons.append(f"DRAWDOWN_BUY_FREEZE:{dd_pct:.2f}%")
 
     pos_raw, p_err = load_json_strict(root / "open_positions.json")
     if p_err:
@@ -151,7 +151,7 @@ def evaluate_pre_trade(root: pathlib.Path, order: dict[str, Any], now_ts: float)
     net_eur = order_notional_eur if side == "BUY" else -order_notional_eur
     fx_eur = order_notional_eur if currency == "USD" else 0.0
     sector_eur = order_notional_eur if side == "BUY" else 0.0
-    ticker_eur = order_notional_eur if (ticker in positions and side == "BUY") else (order_notional_eur if side == "BUY" else 0.0)
+    ticker_eur = order_notional_eur if side == "BUY" else 0.0
     beta_weighted_eur = (order_notional_eur if side == "BUY" else -order_notional_eur) * beta
 
     for sym, p in positions.items():

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -87,6 +88,8 @@ def run_mean_reversion_step(
 
 def main() -> int:
     try:
+        if os.environ.get("TRADINGAGENTS_RUN_STATE_RECONCILER", "").strip().lower() in {"1", "true", "yes"}:
+            _run_step("state_reconciler.py", timeout_sec=60)
         _run_step("live_kill_switch.py", timeout_sec=60)
         guard = _assert_guard_clear()
 

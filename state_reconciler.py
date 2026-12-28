@@ -1,4 +1,5 @@
 from __future__ import annotations
+import tempfile
 
 from datetime import datetime, timezone
 import json
@@ -13,10 +14,23 @@ def _load_json(path: Path, default: Any) -> Any:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+def _atomic_write_json(path: Path | str, payload: dict[str, Any]) -> None:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", dir=str(target.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2)
+            fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp_name, target)
+    except Exception:
+        try:
+            if os.path.exists(tmp_name):
+                os.unlink(tmp_name)
+        finally:
+            raise
 
 
 def _extract_rows(journal_data: Any) -> list[dict[str, Any]]:
@@ -48,15 +62,20 @@ def _stored_fx_rate(row: dict[str, Any], fallback_fx: float) -> float:
     return fallback_fx
 
 
+MAX_DAILY_LOSS_PCT: float = 2.0
+MAX_DRAWDOWN_PCT: float = 8.0
+MAX_WEEKLY_LOSS_PCT: float = 5.0
+
+
 def reconcile_state(
     repo_dir: Path = Path("."),
     starting_equity: float = 10_000.0,
     max_open_positions: int = 5,
     current_usd_to_eur: float = 0.92,
     marks_usd: dict[str, float] | None = None,
-    daily_loss_limit_pct: float = 3.0,
-    weekly_loss_limit_pct: float = 7.0,
-    max_drawdown_pct: float = 15.0,
+    daily_loss_limit_pct: float = MAX_DAILY_LOSS_PCT,
+    weekly_loss_limit_pct: float = MAX_WEEKLY_LOSS_PCT,
+    max_drawdown_pct: float = MAX_DRAWDOWN_PCT,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     marks_usd = marks_usd or {}
     now = datetime.now(timezone.utc)
@@ -129,7 +148,16 @@ def reconcile_state(
     if drawdown_pct >= max_drawdown_pct:
         reasons.append(f"max_drawdown ({drawdown_pct:.2f}% >= {max_drawdown_pct:.2f}%)")
 
-    kill_switch_tripped = bool(reasons) or bool(prev_guard.get("kill_switch_manual_lock", False))
+    prev_reasons = prev_guard.get("reasons") if isinstance(prev_guard, dict) else []
+    if isinstance(prev_reasons, list):
+        for r in prev_reasons:
+            if isinstance(r, str) and r and r not in reasons:
+                reasons.append(r)
+    kill_switch_tripped = (
+        bool(reasons)
+        or bool(prev_guard.get("kill_switch_tripped", False))
+        or bool(prev_guard.get("kill_switch_manual_lock", False))
+    )
     available_slots = max(0, max_open_positions - open_count)
     allow_new_entries = (not kill_switch_tripped) and (available_slots > 0)
 
