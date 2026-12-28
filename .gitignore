@@ -255,3 +255,14 @@ CLAUDE.md
 run_agent.py.ipynb
 data/parquet/
 data/market_store.duckdb
+
+# Runtime data & state
+warehouse/
+artifacts/
+*.last_good.json
+risk/correlations.json
+risk_policy.json
+
+# Local scratch / backups
+backups/
+*.patch
