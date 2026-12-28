@@ -1,0 +1,72 @@
+{
+  "schema_version": "1.0.0",
+  "account": {
+    "base_currency": "EUR",
+    "baseline_equity_eur": 10000.0,
+    "mode_default": "PAPER",
+    "max_open_slots": 5
+  },
+  "fail_closed_defaults": {
+    "missing_or_corrupt_guard_status": "BLOCK_NEW_AND_TRIP_WARN",
+    "stale_guard_max_age_s": 1800,
+    "stale_quote_max_age_s": 300,
+    "missing_or_stale_fx_rate": "BLOCK",
+    "missing_or_corrupt_tca_report": "ALLOW_WITH_QUARANTINE_WARN"
+  },
+  "pre_trade_gates": {
+    "enforce_kill_switch": true,
+    "enforce_guard_new_entries_disabled": true,
+    "allow_scale_ins_when_new_entries_disabled": true,
+    "max_order_notional_eur": 2500.0,
+    "price_collar_bps": 150,
+    "max_single_position_pct": 25.0,
+    "max_gross_exposure_pct": 100.0,
+    "max_net_exposure_pct": 80.0
+  },
+  "fx_and_sector_caps": {
+    "currency_max_gross_pct": {
+      "EUR": 100.0,
+      "USD": 85.0,
+      "GBP": 40.0
+    },
+    "sector_max_gross_pct": {
+      "energy_services": 45.0,
+      "healthcare": 35.0,
+      "industrials": 40.0,
+      "default": 30.0
+    },
+    "fx_rate_fallback": {
+      "allow_stale_fx_in_paper": false,
+      "source_priority": ["live_guard_status", "warehouse_fx", "policy_static"]
+    }
+  },
+  "correlation_policy": {
+    "source_path": "risk/correlations.json",
+    "max_age_days": 7,
+    "min_overlap_obs": 20,
+    "pairwise_max_corr": 0.85,
+    "cluster_weighted_corr_cap": 0.70,
+    "missing_pair_fallback": {
+      "when_matrix_empty": "WARN_AND_SKIP_PAIR_GATE",
+      "when_pair_missing_same_sector": "PROXY_0_75",
+      "when_pair_missing_cross_sector": "PROXY_0_0",
+      "when_file_corrupt": "BLOCK_NEW_ENTRIES"
+    }
+  },
+  "drawdown_throttles": {
+    "metric": "drawdown_pct",
+    "tiers": [
+      { "max_drawdown_pct": 2.0, "sizing_multiplier": 1.0, "block_new_entries": false },
+      { "max_drawdown_pct": 5.0, "sizing_multiplier": 0.75, "block_new_entries": false },
+      { "max_drawdown_pct": 10.0, "sizing_multiplier": 0.5, "block_new_entries": true },
+      { "max_drawdown_pct": 100.0, "sizing_multiplier": 0.0, "block_new_entries": true, "trip_kill_switch": true }
+    ]
+  },
+  "post_trade_gates": {
+    "max_slippage_bps_warn": 35.0,
+    "max_slippage_bps_kill": 120.0,
+    "quarantine_after_consecutive_slippage_breaches": 2,
+    "trip_kill_switch_on_reconciliation_mismatch": true,
+    "trip_kill_switch_on_journal_hash_failure": true
+  }
+}

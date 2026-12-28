@@ -1,8 +1,64 @@
 #!/bin/bash
+
+rotate_launchd_logs() {
+  local log_dir="${1:-/Users/vishalsharma/TradingAgents/logs}"
+  local max_bytes="${2:-10485760}"   # 10 MiB
+  local keep="${3:-7}"
+  local stamp src archive size removed_count old_archive
+
+  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+
+  for src in \
+    "${log_dir}/pipeline.launchd.out.log" \
+    "${log_dir}/pipeline.launchd.err.log" \
+    "${log_dir}/phase3.launchd.out.log" \
+    "${log_dir}/phase3.launchd.err.log"
+  do
+    [ -f "$src" ] || continue
+    size="$(stat -f%z "$src" 2>/dev/null || echo 0)"
+    [ "$size" -ge "$max_bytes" ] || continue
+
+    archive="${src}.${stamp}"
+    cp -p "$src" "$archive" && : > "$src"
+    gzip -f "$archive" 2>/dev/null || true
+
+    removed_count=0
+    while IFS= read -r old_archive; do
+      [ -n "$old_archive" ] || continue
+      removed_count=$((removed_count + 1))
+      if [ "$removed_count" -gt "$keep" ]; then
+        rm -f -- "$old_archive"
+      fi
+    done < <(ls -1t "${src}".*.gz 2>/dev/null || true)
+  done
+}
+
+rotate_launchd_logs "/Users/vishalsharma/TradingAgents/logs" 10485760 7
+
 set -u
 
 ROOT="/Users/vishalsharma/TradingAgents"
 cd "$ROOT" || exit 1
+
+# --- LAUNCHD_P2_PREFLIGHT_GATE ---
+_PREFLIGHT_TS="$(date +%Y%m%d_%H%M%S)"
+_PREFLIGHT_BAK_DIR="backups/launchd"
+mkdir -p "${_PREFLIGHT_BAK_DIR}"
+for _pl in \
+  "${HOME}/Library/LaunchAgents/com.tradingagents.phase3.pipeline.plist" \
+  "${HOME}/Library/LaunchAgents/com.tradingagents.pipeline.plist" \
+  "${HOME}/Library/LaunchAgents/com.tradingagents.watchdog.plist" \
+  "${HOME}/Library/LaunchAgents/com.vishalsharma.tradingagents.plist"; do
+  if [ -f "${_pl}" ]; then
+    cp -p "${_pl}" "${_PREFLIGHT_BAK_DIR}/$(basename "${_pl}").bak.${_PREFLIGHT_TS}"
+    plutil -lint "${_pl}" >/dev/null
+  fi
+done
+export ENABLE_PAPER_EXEC="${ENABLE_PAPER_EXEC:-0}"
+if [ -f "scripts/smoke_p1_contracts.py" ]; then
+  python3 "scripts/smoke_p1_contracts.py"
+fi
+# --- END LAUNCHD_P2_PREFLIGHT_GATE ---
 
 RC_OK=0
 RC_ERROR=1
@@ -33,7 +89,28 @@ if isinstance(summary, dict):
     if str(summary.get("status") or "").upper() == "SKIP_CAPACITY":
         sys.exit(0)
 
-if isinstance(plan, dict):
+import time
+
+plan_path = pathlib.Path(sys.argv[2])
+max_plan_age_sec = 3600  # reject routing plans older than 1 hour relative to now/summary
+
+plan_is_fresh = False
+if plan_path.exists():
+    plan_mtime = plan_path.stat().st_mtime
+    summary_ts = None
+    if isinstance(summary, dict) and summary.get("timestamp_utc") is not None:
+        try:
+            summary_ts = float(summary["timestamp_utc"])
+        except (TypeError, ValueError):
+            summary_ts = None
+
+    if summary_ts is not None:
+        # Must be written during/after the current run summary window (60s clock/write skew tolerance)
+        plan_is_fresh = plan_mtime >= (summary_ts - 60.0)
+    else:
+        plan_is_fresh = (time.time() - plan_mtime) <= max_plan_age_sec
+
+if plan_is_fresh and isinstance(plan, dict):
     routed = plan.get("routed_count")
     skipped = plan.get("skipped_count")
     reasons = json.dumps(plan).lower()
@@ -87,6 +164,12 @@ PY
   return "$final_rc"
 }
 
+# Refresh pairwise correlations (non-blocking; atomic write inside script)
+if [ -f risk/build_correlations.py ]; then
+  if ! python3 risk/build_correlations.py --root "$PWD" --out risk/correlations.json --min-overlap-obs 20; then
+    echo "[WARN] build_correlations.py failed (continuing scheduled pipeline)" >&2
+  fi
+fi
 ./logs/healthcheck.sh
 HC_RC=$?
 if [ "$HC_RC" -ne 0 ]; then
