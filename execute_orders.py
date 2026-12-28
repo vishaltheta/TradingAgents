@@ -93,6 +93,51 @@ def _check_guards(guard: dict[str, Any], portfolio: dict[str, Any]) -> list[str]
     return reasons
 
 
+# --- COST_TELEMETRY_HELPER ---
+def _num_or_none(val):
+    if isinstance(val, bool) or val is None:
+        return None
+    try:
+        out = float(val)
+        return out if out == out and abs(out) != float("inf") else None
+    except (TypeError, ValueError):
+        return None
+
+def _extract_cost_telemetry(order: dict, entry_price: float) -> dict:
+    arrival = _num_or_none(order.get("arrival_price"))
+    bid = _num_or_none(order.get("bid_at_order"))
+    ask = _num_or_none(order.get("ask_at_order"))
+    spread_bps = _num_or_none(order.get("spread_bps"))
+    if spread_bps is None and bid is not None and ask is not None and bid > 0 and ask >= bid:
+        mid = (bid + ask) / 2.0
+        spread_bps = round(((ask - bid) / mid) * 10_000.0, 2) if mid > 0 else None
+
+    slip_bps = _num_or_none(order.get("realized_slippage_bps"))
+    if slip_bps is None and arrival is not None and arrival > 0 and entry_price > 0:
+        side = str(order.get("side", "BUY")).upper()
+        move = (entry_price - arrival) / arrival
+        if side == "SELL":
+            move = -move
+        slip_bps = round(move * 10_000.0, 2)
+
+    locate_raw = order.get("locate_status")
+    locate_status = str(locate_raw).strip() if locate_raw is not None and str(locate_raw).strip() else None
+
+    return {
+        "arrival_price": arrival,
+        "bid_at_order": bid,
+        "ask_at_order": ask,
+        "spread_bps": spread_bps,
+        "realized_slippage_bps": slip_bps,
+        "venue_fee_eur": _num_or_none(order.get("venue_fee_eur")),
+        "locate_status": locate_status,
+        "borrow_rate_bps_annual": _num_or_none(order.get("borrow_rate_bps_annual")),
+        "borrow_cost_eur": _num_or_none(order.get("borrow_cost_eur")),
+        "financing_cost_eur": _num_or_none(order.get("financing_cost_eur")),
+        "holding_days": _num_or_none(order.get("holding_days")),
+        "quote_age_sec": _num_or_none(order.get("quote_age_sec")),
+    }
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Execute staged paper orders safely.")
     parser.add_argument(
@@ -113,6 +158,13 @@ def main() -> int:
     orders = _load_json(PREVIEW_FILE, [])
     ledger = _load_json(LEDGER_FILE, {"orders": {}})
 
+    if isinstance(positions, dict) and isinstance(positions.get("positions"), dict):
+        positions = [
+            {"ticker": str(sym), **pos} if isinstance(pos, dict) else pos
+            for sym, pos in positions["positions"].items()
+        ]
+    elif isinstance(positions, dict) and isinstance(positions.get("positions"), list):
+        positions = positions["positions"]
     if not isinstance(positions, list):
         raise RuntimeError("open_positions.json must be a JSON list.")
     if not isinstance(orders, list):
@@ -174,6 +226,7 @@ def main() -> int:
             continue
 
         paper_order_id = f"PAPER-{args.run_date.replace('-', '')}-{ticker}-{submitted_count + 1:02d}"
+        cost_telemetry = _extract_cost_telemetry(order, entry)
         record = {
             "order_id": paper_order_id,
             "idempotency_key": idem_key,
@@ -191,6 +244,7 @@ def main() -> int:
             "stop_loss": round(stop, 4),
             "take_profit": round(target, 4),
             "notional": notional,
+            "cost_telemetry": cost_telemetry,
         }
 
         if not args.paper:
@@ -218,6 +272,7 @@ def main() -> int:
                 "unrealized_pnl": 0.0,
                 "opened_at_utc": now_iso,
                 "status": "OPEN",
+                "cost_telemetry": cost_telemetry,
             }
         )
         ledger["orders"][idem_key] = record

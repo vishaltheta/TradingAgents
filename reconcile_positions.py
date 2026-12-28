@@ -112,6 +112,24 @@ def _compute_trade_pnl(pos: dict[str, Any], exit_price: float) -> float:
     return round((exit_price - entry_price) * qty, 2)
 
 
+# --- OPEN_POSITIONS_NORMALIZER ---
+def _normalize_open_positions(raw):
+    if isinstance(raw, list):
+        return [item for item in raw if isinstance(item, dict)]
+    if isinstance(raw, dict):
+        inner = raw.get("positions")
+        if isinstance(inner, dict):
+            out = []
+            for sym, pos in inner.items():
+                if isinstance(pos, dict):
+                    entry = dict(pos)
+                    entry.setdefault("ticker", sym)
+                    out.append(entry)
+            return out
+        if isinstance(inner, list):
+            return [item for item in inner if isinstance(item, dict)]
+    raise RuntimeError("open_positions.json must be a JSON list or a dict with a 'positions' list/dict.")
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Reconcile open positions on stop loss or take profit.")
     parser.add_argument(
@@ -135,11 +153,20 @@ def main() -> int:
 
     guard = _load_json(GUARD_FILE, {})
     portfolio = _load_json(PORTFOLIO_FILE, {})
-    positions = _load_json(POSITIONS_FILE, [])
+    raw_positions = _load_json(POSITIONS_FILE, [])
     closed_history = _load_json(CLOSED_LOG_FILE, [])
 
-    if not isinstance(positions, list):
-        raise RuntimeError("open_positions.json must be a JSON list.")
+    if isinstance(raw_positions, list):
+        positions = raw_positions
+    elif isinstance(raw_positions, dict) and isinstance(raw_positions.get("positions"), dict):
+        positions = [
+            {"ticker": str(sym), **pos} if isinstance(pos, dict) else pos
+            for sym, pos in raw_positions["positions"].items()
+        ]
+    elif isinstance(raw_positions, dict) and isinstance(raw_positions.get("positions"), list):
+        positions = raw_positions["positions"]
+    else:
+        positions = _normalize_open_positions(positions)
     if not isinstance(closed_history, list):
         closed_history = []
 

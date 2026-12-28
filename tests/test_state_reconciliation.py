@@ -20,6 +20,12 @@ def _write_json(path: Path, payload: object) -> None:
 def _assert_close(actual: float, expected: float, tol: float = 1e-2, label: str = "") -> None:
     if not math.isclose(actual, expected, abs_tol=tol):
         raise AssertionError(f"{label}: expected {expected}, got {actual}")
+import pytest
+
+@pytest.fixture
+def base_dir(tmp_path: Path) -> Path:
+    return tmp_path
+
 
 
 def test_catches_and_repairs_fx_cash_and_slot_drift(base_dir: Path) -> None:
