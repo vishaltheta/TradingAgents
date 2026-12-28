@@ -26,6 +26,29 @@ def _load_json(path: Path, default: Any) -> Any:
         return default
 
 
+def _evaluate_carry_promotion_gate(trades: list[dict[str, Any]]) -> dict[str, Any]:
+    closed = [t for t in trades if isinstance(t, dict) and str(t.get("status", "")).upper() == "CLOSED_PAPER"]
+    if not closed:
+        return {"allowed": False, "code": "BLOCKED:NO_CLOSED_TRADES", "reason": "No CLOSED_PAPER trades available for net-of-carry evaluation.", "complete_count": 0, "total_closed": 0, "net_carry_sum_eur": None}
+    complete_vals: list[float] = []
+    missing_rows = 0
+    for t in closed:
+        tca = t.get("tca") if isinstance(t.get("tca"), dict) else {}
+        exit_tca = tca.get("exit") if isinstance(tca.get("exit"), dict) else {}
+        complete = exit_tca.get("cost_data_complete") is True
+        net_val = exit_tca.get("net_pnl_after_carry_eur")
+        is_num = isinstance(net_val, (int, float)) and not isinstance(net_val, bool)
+        if not complete or not is_num:
+            missing_rows += 1
+            continue
+        complete_vals.append(float(net_val))
+    if missing_rows > 0:
+        return {"allowed": False, "code": "BLOCKED:MISSING_CARRY_TCA", "reason": f"{missing_rows}/{len(closed)} closed trades lack complete carry/net-of-carry TCA.", "complete_count": len(complete_vals), "total_closed": len(closed), "net_carry_sum_eur": round(sum(complete_vals), 4) if complete_vals else None}
+    net_sum = round(sum(complete_vals), 4)
+    if net_sum <= 0.0:
+        return {"allowed": False, "code": "BLOCKED:NEGATIVE_NET_CARRY_PNL", "reason": f"Net-of-carry PnL sum is {net_sum:+.4f} EUR (must be > 0).", "complete_count": len(complete_vals), "total_closed": len(closed), "net_carry_sum_eur": net_sum}
+    return {"allowed": True, "code": "ALLOWED", "reason": f"Net-of-carry PnL sum is {net_sum:+.4f} EUR across {len(complete_vals)} trades.", "complete_count": len(complete_vals), "total_closed": len(closed), "net_carry_sum_eur": net_sum}
+
 def _load_journal(path: Path) -> list[dict[str, Any]]:
     raw = _load_json(path, {})
     if isinstance(raw, dict):
@@ -142,6 +165,7 @@ def main() -> None:
     quarantined = tca_report.get("quarantined_strategies") or []
     breaker = bool(risk_report.get("circuit_breaker_tripped", False))
     gate_reasons = risk_report.get("reasons") or []
+    carry_gate = _evaluate_carry_promotion_gate(trades)
 
     # Top KPI strip
     c1, c2, c3, c4, c5 = st.columns(5)
@@ -151,6 +175,8 @@ def main() -> None:
     c4.metric("Circuit Breaker", "TRIPPED" if breaker else "ARMED")
     c5.metric("Quarantined Strategies", str(len(quarantined)), ", ".join(quarantined) if quarantined else "none")
 
+    if not carry_gate["allowed"]:
+        st.error(f"Promotion Gate: {carry_gate['code']} — {carry_gate['reason']}")
     if gate_reasons:
         st.warning("Risk Gate / Regime Notes: " + " | ".join(str(r) for r in gate_reasons))
 

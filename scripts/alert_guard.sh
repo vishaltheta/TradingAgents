@@ -56,17 +56,43 @@ if [ "${#ALERTS[@]}" -gt 0 ]; then
     set +e; ALERT_MSG="$MSG" PIPELINE_EXIT_CODE="$RC" bash logs/notify_pipeline.sh; NOTIFY_RC=$?; set -e; [ "$NOTIFY_RC" -ne 0 ] && record_alert_failure "notify_pipeline" "$NOTIFY_RC"
   fi
 
-  if [ -n "${DISCORD_WEBHOOK_URL:-}" ]; then
+  DC_URL="${DISCORD_WEBHOOK_URL:-}"
+  if [ -z "$DC_URL" ] && [ -n "${ALERT_WEBHOOK_URL:-}" ]; then
+    case "$ALERT_WEBHOOK_URL" in
+      https://discord.com/api/webhooks/*|https://discordapp.com/api/webhooks/*)
+        case "$ALERT_WEBHOOK_URL" in *YOUR_ID*|*YOUR_TOKEN*) ;; *) DC_URL="$ALERT_WEBHOOK_URL" ;; esac ;;
+    esac
+  fi
+  if [ -n "$DC_URL" ]; then
+    DC_PAYLOAD="$("${PYTHON_BIN:-python3}" -c 'import json, os; print(json.dumps({"content": os.environ["MSG"]}))')"
+    DC_CFG="$(mktemp "${TMPDIR:-/tmp}/dc_curl.XXXXXX")"
+    chmod 600 "$DC_CFG"
+    printf 'url = "%s"
+' "${DC_URL//"/\"}" > "$DC_CFG"
     set +e
-    curl -fsS -m 10 -X POST -H "Content-Type: application/json" -d "{\"content\":\"$MSG\"}" "$DISCORD_WEBHOOK_URL" >/dev/null 2>&1
+    printf '%s' "$DC_PAYLOAD" | curl -fsS -m 10 --config "$DC_CFG" -X POST -H "Content-Type: application/json" --data-binary @- >/dev/null 2>&1
     DC_RC=$?
     set -e
+    rm -f "$DC_CFG"
     [ "$DC_RC" -ne 0 ] && record_alert_failure "discord" "$DC_RC"
   fi
   if [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ]; then
-    set +e; curl -fsS -m 10 -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" --data-urlencode "text=$MSG" >/dev/null 2>&1; TG_RC=$?; set -e; [ "$TG_RC" -ne 0 ] && record_alert_failure "telegram" "$TG_RC"
-      -d "chat_id=${TELEGRAM_CHAT_ID}" \
-      --data-urlencode "text=${MSG}" >/dev/null 2>&1 || true
+    TG_CFG="$(mktemp "${TMPDIR:-/tmp}/tg_curl.XXXXXX")"
+    chmod 600 "$TG_CFG"
+    {
+      printf 'url = "https://api.telegram.org/bot%s/sendMessage"
+' "${TELEGRAM_BOT_TOKEN//"/\"}"
+      printf 'request = "POST"
+'
+    } > "$TG_CFG"
+    set +e
+    curl -fsS -m 10 --config "$TG_CFG" \
+      --data-urlencode "chat_id=${TELEGRAM_CHAT_ID}" \
+      --data-urlencode "text=${MSG}" >/dev/null 2>&1
+    TG_RC=$?
+    set -e
+    rm -f "$TG_CFG"
+    [ "$TG_RC" -ne 0 ] && record_alert_failure "telegram" "$TG_RC"
   fi
 fi
 

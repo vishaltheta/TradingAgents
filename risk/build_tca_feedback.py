@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Compute rolling slippage, MFE, and MAE per hypothesis_id and write bounded TCA feedback."""
+
+import argparse
+import glob
+import json
+import math
+import os
+import pathlib
+import time
+import uuid
+import duckdb
+
+ROOT = pathlib.Path("/Users/vishalsharma/TradingAgents")
+
+
+def atomic_write_json(path: pathlib.Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp"
+    data = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    with tmp.open("w", encoding="utf-8") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def clamp(val: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, val))
+
+
+def load_existing_report(path: pathlib.Path) -> dict:
+    if not path.exists():
+        return {}
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+        return obj if isinstance(obj, dict) else {}
+    except Exception:
+        return {}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Build bounded TCA feedback report.")
+    parser.add_argument("--root", default=str(ROOT))
+    parser.add_argument("--tca-glob", default="warehouse/tca_fills/**/fills.parquet")
+    parser.add_argument("--bars-glob", default="warehouse/bars/**/bars.parquet")
+    parser.add_argument("--out", default="logs/tca_feedback_report.json")
+    parser.add_argument("--window-fills", type=int, default=50, help="Rolling fills per hypothesis_id")
+    parser.add_argument("--min-samples", type=int, default=5, help="Min fills before adjusting sizing")
+    parser.add_argument("--quarantine-slip-bps", type=float, default=75.0, help="Mean slippage bps trigger")
+    parser.add_argument("--quarantine-mae-bps", type=float, default=250.0, help="Worst MAE bps trigger")
+    parser.add_argument("--min-mult", type=float, default=0.25)
+    parser.add_argument("--max-mult", type=float, default=1.25)
+    args = parser.parse_args()
+
+    root = pathlib.Path(args.root)
+    out_path = root / args.out
+    prior = load_existing_report(out_path)
+    prior_hyp = prior.get("hypotheses") if isinstance(prior.get("hypotheses"), dict) else {}
+
+    tca_files = sorted(glob.glob(str(root / args.tca_glob), recursive=True))
+    bar_files = sorted(glob.glob(str(root / args.bars_glob), recursive=True))
+
+    now_utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    con = duckdb.connect(":memory:")
+
+    rows = []
+    try:
+        if tca_files:
+            tca_cols = {
+                r[0]
+                for r in con.execute(
+                    "DESCRIBE SELECT * FROM read_parquet(?, union_by_name=true)", [tca_files]
+                ).fetchall()
+            }
+
+            def expr(name: str, fallback: str) -> str:
+                return name if name in tca_cols else fallback
+
+            hyp_expr = expr("hypothesis_id", "CAST(NULL AS VARCHAR)")
+            ticker_expr = expr("ticker", "CAST(NULL AS VARCHAR)")
+            side_expr = expr("side", "'BUY'")
+            fill_expr = expr("fill_price", "CAST(NULL AS DOUBLE)")
+            ref_expr = expr("price_ref", "fill_price")
+            slip_expr = expr("slippage_bps", "CAST(NULL AS DOUBLE)")
+            ts_expr = expr("coalesce(CAST(created_at_utc AS VARCHAR), CAST(run_date AS VARCHAR), '')", "''")
+
+            sql = f"""
+            WITH fills AS (
+                SELECT
+                    COALESCE(NULLIF(TRIM(CAST({hyp_expr} AS VARCHAR)), ''), 'UNATTRIBUTED') AS hypothesis_id,
+                    UPPER(TRIM(CAST({ticker_expr} AS VARCHAR))) AS ticker,
+                    UPPER(TRIM(COALESCE(CAST({side_expr} AS VARCHAR), 'BUY'))) AS side,
+                    CAST({fill_expr} AS DOUBLE) AS fill_price,
+                    CAST({ref_expr} AS DOUBLE) AS price_ref,
+                    CAST({slip_expr} AS DOUBLE) AS slippage_bps,
+                    {ts_expr} AS ts,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY COALESCE(NULLIF(TRIM(CAST({hyp_expr} AS VARCHAR)), ''), 'UNATTRIBUTED')
+                        ORDER BY {ts_expr} DESC
+                    ) AS rn
+                FROM read_parquet(?, union_by_name=true)
+                WHERE {fill_expr} IS NOT NULL
+            ),
+            windowed AS (
+                SELECT * FROM fills WHERE rn <= ?
+            )
+            SELECT
+                hypothesis_id,
+                COUNT(*) AS n_fills,
+                AVG(
+                    COALESCE(
+                        slippage_bps,
+                        CASE
+                            WHEN price_ref IS NOT NULL AND price_ref > 0 THEN
+                                CASE WHEN side = 'SELL' THEN (price_ref - fill_price) / price_ref * 10000.0
+                                     ELSE (fill_price - price_ref) / price_ref * 10000.0 END
+                            ELSE 0.0
+                        END
+                    )
+                ) AS mean_slippage_bps,
+                MIN(fill_price) AS min_fill,
+                MAX(fill_price) AS max_fill,
+                STRING_AGG(DISTINCT ticker, ',') AS tickers
+            FROM windowed
+            GROUP BY hypothesis_id
+            """
+            raw_stats = con.execute(sql, [tca_files, args.window_fills]).fetchall()
+
+            # Optional excursion enrichment from bars.parquet when ticker & close exist
+            bars_by_ticker = {}
+            if bar_files:
+                bar_cols = {
+                    r[0]
+                    for r in con.execute(
+                        "DESCRIBE SELECT * FROM read_parquet(?, union_by_name=true)", [bar_files]
+                    ).fetchall()
+                }
+                if {"ticker", "close"}.issubset(bar_cols):
+                    high_col = "high" if "high" in bar_cols else "close"
+                    low_col = "low" if "low" in bar_cols else "close"
+                    b_rows = con.execute(
+                        f"""
+                        SELECT UPPER(TRIM(ticker)) AS ticker, MIN({low_col}) AS lo, MAX({high_col}) AS hi
+                        FROM read_parquet(?, union_by_name=true)
+                        WHERE close IS NOT NULL
+                        GROUP BY 1
+                        """,
+                        [bar_files],
+                    ).fetchall()
+                    bars_by_ticker = {t: (lo, hi) for t, lo, hi in b_rows if t}
+
+            for hyp_id, n_fills, mean_slip, min_fill, max_fill, tickers_csv in raw_stats:
+                mean_slip_val = float(mean_slip) if mean_slip is not None and not math.isnan(mean_slip) else 0.0
+                t_list = [x for x in (tickers_csv or "").split(",") if x]
+
+                # Approximate MFE/MAE in bps from fill vs bar high/low range when available
+                mfe_bps = None
+                mae_bps = None
+                if t_list and bars_by_ticker and min_fill and max_fill:
+                    mfe_samples, mae_samples = [], []
+                    for t in t_list:
+                        if t in bars_by_ticker:
+                            lo, hi = bars_by_ticker[t]
+                            if lo and hi and min_fill > 0:
+                                mae_samples.append((lo - min_fill) / min_fill * 10000.0)
+                                mfe_samples.append((hi - min_fill) / min_fill * 10000.0)
+                    if mfe_samples:
+                        mfe_bps = round(max(mfe_samples), 2)
+                        mae_bps = round(min(mae_samples), 2)
+
+                prior_entry = prior_hyp.get(hyp_id) if isinstance(prior_hyp.get(hyp_id), dict) else {}
+                prior_mult = float(prior_entry.get("sizing_multiplier", 1.0))
+                prior_quarantined = bool(prior_entry.get("quarantined", False))
+
+                if int(n_fills) < args.min_samples:
+                    mult = clamp(prior_mult, args.min_mult, args.max_mult)
+                    quarantined = prior_quarantined
+                    reason = "insufficient_samples_preserve_prior"
+                else:
+                    worst_mae_mag = abs(mae_bps) if mae_bps is not None else 0.0
+                    quarantined = (
+                        mean_slip_val >= args.quarantine_slip_bps
+                        or worst_mae_mag >= args.quarantine_mae_bps
+                    )
+                    if quarantined:
+                        mult = args.min_mult
+                        reason = "quarantined_slippage_or_mae"
+                    else:
+                        # Linearly damp sizing multiplier as slippage rises toward quarantine threshold
+                        penalty = max(0.0, mean_slip_val) / max(args.quarantine_slip_bps, 1.0)
+                        raw_mult = 1.0 - 0.5 * penalty
+                        mult = round(clamp(raw_mult, args.min_mult, args.max_mult), 4)
+                        reason = "bounded_tca_feedback"
+
+                rows.append((
+                    hyp_id,
+                    {
+                        "n_fills": int(n_fills),
+                        "tickers": t_list,
+                        "rolling_slippage_bps": round(mean_slip_val, 2),
+                        "mfe_bps": mfe_bps,
+                        "mae_bps": mae_bps,
+                        "sizing_multiplier": mult,
+                        "quarantined": quarantined,
+                        "reason": reason,
+                        "updated_at_utc": now_utc,
+                    },
+                ))
+    finally:
+        con.close()
+
+    hypotheses_out = dict(prior_hyp)
+    for hyp_id, entry in rows:
+        hypotheses_out[hyp_id] = entry
+
+    quarantined_ids = sorted(k for k, v in hypotheses_out.items() if isinstance(v, dict) and v.get("quarantined"))
+    report = {
+        "updated_at_utc": now_utc,
+        "window_fills": args.window_fills,
+        "min_samples": args.min_samples,
+        "bounds": {"min_multiplier": args.min_mult, "max_multiplier": args.max_mult},
+        "tca_partitions": len(tca_files),
+        "bars_partitions": len(bar_files),
+        "quarantined_hypothesis_ids": quarantined_ids,
+        "hypotheses": hypotheses_out,
+    }
+
+    atomic_write_json(out_path, report)
+    print(
+        f"Wrote {out_path}: hypotheses={len(hypotheses_out)}, "
+        f"quarantined={len(quarantined_ids)}, tca_partitions={len(tca_files)}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

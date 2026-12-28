@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "model_tag": "llama3.2:latest",
+  "shadow_gate": {
+    "min_shadow_runs": 10,
+    "min_shadow_fills": 25,
+    "min_attribution_coverage": 0.90,
+    "max_mean_slippage_bps": 25.0,
+    "max_abs_mae_bps": 150.0,
+    "require_zero_quarantined_hypotheses": true,
+    "max_json_schema_errors": 0,
+    "max_latency_p95_ms": 8000
+  },
+  "cap_tiers": [
+    { "tier": "SHADOW_ONLY", "max_allocation_pct": 0.0, "min_days_in_prior_tier": 0 },
+    { "tier": "CANARY_1",     "max_allocation_pct": 2.0, "min_days_in_prior_tier": 5 },
+    { "tier": "CANARY_2",     "max_allocation_pct": 5.0, "min_days_in_prior_tier": 10 },
+    { "tier": "STANDARD",     "max_allocation_pct": 10.0, "min_days_in_prior_tier": 15 }
+  ],
+  "demotion": {
+    "quarantined_hypothesis_forces_tier": "SHADOW_ONLY",
+    "slippage_breach_steps_down": 1
+  }
+}
