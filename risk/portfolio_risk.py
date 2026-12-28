@@ -189,12 +189,30 @@ def evaluate_pre_trade(root: pathlib.Path, order: dict[str, Any], now_ts: float)
     corr_doc, _ = load_json_strict(root / "risk" / "correlations.json")
     max_corr_cap = float(limits.get("max_pair_correlation", 0.75))
     if isinstance(corr_doc, dict) and side == "BUY":
-        row = corr_doc.get(ticker, {})
-        if isinstance(row, dict):
-            for held in positions:
-                rho = row.get(held)
-                if isinstance(rho, (int, float)) and abs(float(rho)) > max_corr_cap:
-                    reasons.append(f"CORRELATION_CAP:{ticker}~{held}={rho:.2f}")
+        pairs = corr_doc.get("pairs")
+        sym_a = str(ticker).upper()
+        for held in positions:
+            sym_b = str(held).upper()
+            rho = None
+            if isinstance(pairs, dict):
+                entry = pairs.get(f"{sym_a}__{sym_b}") or pairs.get(f"{sym_b}__{sym_a}")
+                if isinstance(entry, dict) and isinstance(entry.get("corr"), (int, float)):
+                    rho = float(entry["corr"])
+                else:
+                    for v in pairs.values():
+                        if not isinstance(v, dict):
+                            continue
+                        ta = str(v.get("ticker_a", "")).upper()
+                        tb = str(v.get("ticker_b", "")).upper()
+                        if {ta, tb} == {sym_a, sym_b} and isinstance(v.get("corr"), (int, float)):
+                            rho = float(v["corr"])
+                            break
+            if rho is None:
+                row = corr_doc.get(ticker, {})
+                if isinstance(row, dict) and isinstance(row.get(held), (int, float)):
+                    rho = float(row[held])
+            if isinstance(rho, (int, float)) and abs(rho) > max_corr_cap:
+                reasons.append(f"CORRELATION_CAP:{ticker}~{held}={rho:.2f}")
 
     adjusted_shares = int(math.floor(shares * multiplier)) if not reasons else 0
     if not reasons and multiplier < 1.0:
@@ -306,3 +324,49 @@ def evaluate_bar_contract(bars: list[dict], *, hypothesis_id: str, min_bars: int
         return 1, {"status": "quarantined_insufficient_bars", "hypothesis_id": hypothesis_id, "valid_count": len(valid)}
     tagged = [{**b, "hypothesis_id": hypothesis_id} for b in valid]
     return 0, {"status": "ok", "hypothesis_id": hypothesis_id, "count": len(tagged), "rows": tagged}
+
+
+class BarContractError(RuntimeError):
+    """Raised when bars fail evaluate_bar_contract or hypothesis_id is missing."""
+
+
+def enforce_bar_contracts(
+    bars_by_symbol: dict,
+    *,
+    hypothesis_id: str,
+    min_bars: int = 2,
+) -> dict:
+    """Fail-closed gate around evaluate_bar_contract before correlation/sizing."""
+    if not hypothesis_id or not str(hypothesis_id).strip() or hypothesis_id == "default":
+        raise BarContractError("Explicit non-default hypothesis_id is required")
+    if not bars_by_symbol:
+        raise BarContractError("bars_by_symbol is empty")
+
+    reports = {}
+    failures = []
+    for symbol, bars in sorted(bars_by_symbol.items()):
+        if not bars:
+            failures.append(f"{symbol}: empty bars")
+            continue
+        rc, report = evaluate_bar_contract(bars, hypothesis_id=hypothesis_id, min_bars=min_bars)
+        reports[symbol] = report
+        if rc != 0:
+            failures.append(f"{symbol}: rc={rc} report={report}")
+
+    if failures:
+        raise BarContractError("Bar contract check failed: " + " | ".join(failures))
+    return reports
+
+
+def validate_and_prepare_risk_inputs(
+    bars_by_symbol: dict,
+    *,
+    hypothesis_id: str,
+    min_bars: int = 2,
+) -> dict:
+    """Enforce bar contracts and hypothesis_id before correlation or sizing."""
+    return enforce_bar_contracts(
+        bars_by_symbol,
+        hypothesis_id=hypothesis_id,
+        min_bars=min_bars,
+    )
