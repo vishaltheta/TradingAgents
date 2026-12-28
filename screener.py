@@ -1,3 +1,11 @@
+import re
+
+_LEADING_DOLLAR_RE = re.compile(r"^\$+")
+
+def normalize_yfinance_ticker(ticker: str) -> str:
+    """Normalize display/cashtag symbols like '$SPY' -> 'SPY' for yfinance."""
+    return _LEADING_DOLLAR_RE.sub("", (ticker or "").strip()).upper()
+
 import glob
 import json
 import os
@@ -21,7 +29,7 @@ BENCHMARK = "^GSPC"
 def _compute_spy_risk_on() -> bool:
     """Returns True when SPY closes above its 200-day SMA (defaults True if unavailable)."""
     try:
-        spy_df = _safe_yf_download("SPY", period="1y", timeout_sec=12.0) if "_safe_yf_download" in globals() else None
+        spy_df = _safe_yf_download(normalize_tickers("SPY", log_stripped=True), period="1y", timeout_sec=12.0) if "_safe_yf_download" in globals() else None
         if spy_df is None or getattr(spy_df, "empty", True):
             return True
         close = spy_df["Close"]
@@ -70,7 +78,7 @@ def _safe_yf_download(ticker_or_sym: str, period: str = "6mo", timeout_sec: floa
 
     def _call():
         return yf.download(
-            ticker_or_sym,
+            normalize_tickers(ticker_or_sym, log_stripped=True),
             period=period,
             progress=False,
             auto_adjust=True,
@@ -120,7 +128,7 @@ def _safe_yf_download(ticker_or_sym: str, period: str = "6mo", timeout_sec: floa
 
 def detect_market_regime() -> dict:
     try:
-        bench = _safe_yf_download(BENCHMARK, period="1y", timeout_sec=12.0)
+        bench = _safe_yf_download(normalize_tickers(BENCHMARK, log_stripped=True), period="1y", timeout_sec=12.0)
         if isinstance(bench.columns, pd.MultiIndex):
             bench.columns = bench.columns.get_level_values(0)
         closes = bench["Close"].dropna()
@@ -220,6 +228,35 @@ def _normalize_quant_scores(candidates: list[tuple[str, float]]) -> dict[str, fl
     return score_map
 
 
+# --- TICKER_NORMALIZER ---
+import re as _ticker_re_mod
+
+_TICKER_RE = _ticker_re_mod.compile(r"^[A-Z0-9][A-Z0-9._=-]{0,19}$")
+
+def normalize_ticker(raw, *, log_stripped=False):
+    if raw is None:
+        return None
+    s = str(raw).strip().upper()
+    stripped = False
+    while s.startswith("$"):
+        s = s[1:].strip()
+        stripped = True
+    if not s or not _TICKER_RE.match(s):
+        return None
+    if stripped and log_stripped:
+        print(f"[WARN] Normalized cashtag ticker -> {s} (from {raw!r})")
+    return s
+
+def normalize_tickers(items, *, log_stripped=False):
+    out = []
+    seen = set()
+    for item in items:
+        norm = normalize_ticker(item, log_stripped=log_stripped)
+        if norm and norm not in seen:
+            seen.add(norm)
+            out.append(norm)
+    return out
+
 def main():
     regime = detect_market_regime()
     print(f"[Market Regime] Posture: {regime['posture']} | Exposure Scaling: {int(regime['exposure_scaling']*100)}% ({regime['reason']})")
@@ -240,7 +277,7 @@ def main():
         if len(signals) >= 10:
             break
         try:
-            df = _safe_yf_download(ticker, period="6mo", timeout_sec=12.0)
+            df = _safe_yf_download(normalize_tickers(ticker, log_stripped=True), period="6mo", timeout_sec=12.0)
             if df is None or getattr(df, "empty", True):
                 _record_skip(ticker, "empty_or_missing_df", "No OHLCV data returned")
                 continue
