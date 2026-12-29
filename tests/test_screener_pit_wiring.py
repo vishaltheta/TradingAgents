@@ -18,9 +18,12 @@ def test_no_raw_yf_download_outside_pit_helper() -> None:
     tree = ast.parse(src)
     offenders: list[int] = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-            if node.func.attr == "download":
-                offenders.append(node.lineno)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "download"
+        ):
+            offenders.append(node.lineno)
     # Allow at most a single fallback inside fetch_screener_bars if present; flag extra call sites.
     assert len(offenders) <= 1, f"Found multiple .download() call sites in screener.py at lines: {offenders}"
 

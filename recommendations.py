@@ -436,7 +436,7 @@ def generate_execution_report(
     open_positions = _load_open_positions()
     guard = _evaluate_portfolio_guardrails(cur_equity, peak_equity, open_positions)
     reason_suffix = f" — *{'; '.join(guard['reasons'])}*" if guard["reasons"] else ""
-    guard_note = (
+    _ = (
         f"- **Portfolio Guardrails**: Drawdown {guard['drawdown_pct']:.2f}% (cap {MAX_DRAWDOWN_PCT:.1f}%) | "
         f"Open Positions {guard['open_count']}/{MAX_OPEN_POSITIONS} ({guard['available_slots']} slots free) | "
         f"Risk Multiplier {guard['risk_multiplier']:.1f}x"

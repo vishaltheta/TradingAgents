@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -31,19 +32,19 @@ def load_quarantine_state(
     if isinstance(strategies, dict):
         for strat, meta in strategies.items():
             if isinstance(meta, dict) and "sizing_multiplier" in meta:
-                try:
+                with contextlib.suppress(TypeError, ValueError):
                     multipliers[str(strat)] = float(meta["sizing_multiplier"])
-                except (TypeError, ValueError):
-                    pass
     return quarantined, multipliers
 
 
 def route_approved_orders(
     orders: list[dict[str, Any]],
     tca_report_path: str | Path = "logs/tca_feedback_report.json",
-    exec_cfg: ExecutionConfig = ExecutionConfig(),
+    exec_cfg: ExecutionConfig | None = None,
     fail_closed_if_missing_tca: bool = True,
 ) -> dict[str, Any]:
+    if exec_cfg is None:
+        exec_cfg = ExecutionConfig()
     quarantined, multipliers = load_quarantine_state(
         tca_report_path,
         fail_closed_if_missing=fail_closed_if_missing_tca,
@@ -116,9 +117,11 @@ def evaluate_and_route(
     journal_path: str | Path = "trade_journal.json",
     tca_report_path: str | Path = "logs/tca_feedback_report.json",
     out_plan_path: str | Path = "logs/broker_routing_plan.json",
-    exec_cfg: ExecutionConfig = ExecutionConfig(),
+    exec_cfg: ExecutionConfig | None = None,
     fail_closed_if_missing_tca: bool = True,
 ) -> dict[str, Any]:
+    if exec_cfg is None:
+        exec_cfg = ExecutionConfig()
     import risk_gate
 
     decision = risk_gate.evaluate_orders(

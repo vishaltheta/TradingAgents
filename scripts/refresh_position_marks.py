@@ -29,7 +29,7 @@ def _extract_latest_close(df: Any, yf_sym: str, single_ticker: bool) -> float | 
 
     try:
         if single_ticker:
-            series = df["Close"] if "Close" in df else df
+            series = df.get("Close", df)
         else:
             if hasattr(df.columns, "nlevels") and df.columns.nlevels > 1:
                 close_df = df["Close"] if "Close" in df.columns.get_level_values(0) else df
@@ -37,7 +37,7 @@ def _extract_latest_close(df: Any, yf_sym: str, single_ticker: bool) -> float | 
                     return None
                 series = close_df[yf_sym]
             else:
-                series = df["Close"] if "Close" in df else df
+                series = df.get("Close", df)
 
         cleaned = series.dropna()
         if cleaned.empty:
@@ -101,7 +101,7 @@ def main() -> int:
         return 2
 
     ticker_map: dict[str, str] = {}
-    for sym in positions.keys():
+    for sym in positions:
         norm = normalize_yfinance_ticker(str(sym))
         if norm:
             ticker_map[str(sym)] = norm

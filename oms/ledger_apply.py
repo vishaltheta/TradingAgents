@@ -16,7 +16,7 @@ def acquire_lock(target: pathlib.Path, timeout_s: float = 5.0) -> pathlib.Path:
             return lock_dir
         except FileExistsError:
             if time.monotonic() >= deadline:
-                raise TimeoutError(f"Ledger lock timeout: {lock_dir}")
+                raise TimeoutError(f"Ledger lock timeout: {lock_dir}") from None
             time.sleep(0.05)
 
 

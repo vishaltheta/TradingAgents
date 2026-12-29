@@ -111,7 +111,7 @@ def run_oos_simulation(
             if o <= pos["stop"]:
                 exit_price = o * (1.0 - slip)
                 exit_reason = "GAP_STOP"
-            elif l <= pos["stop"]:
+            elif low <= pos["stop"]:
                 exit_price = pos["stop"] * (1.0 - slip)
                 exit_reason = "STOP"
             elif h >= pos["target"]:

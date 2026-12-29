@@ -47,7 +47,7 @@ def test_wide_spread_slicing_and_conservation(tmp: Path) -> None:
     ]
     res = broker_router.route_approved_orders(orders, tca_report_path=tca, exec_cfg=cfg)
     assert res["routed_count"] == 2, res
-    for item, expected_total in zip(res["routed"], (21, 17)):
+    for item, expected_total in zip(res["routed"], (21, 17), strict=False):
         plan = item["plan"]
         legs = plan["legs"]
         assert len(legs) >= 2, f"expected multi-leg slice for wide spread: {plan}"

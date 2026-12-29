@@ -130,8 +130,10 @@ def fetch_bars_with_fallback(
     as_of_date: str,
     store: MarketStore,
     fetchers: list[tuple[str, Callable[[str], pd.DataFrame | None]]] | None = None,
-    cfg: ContractConfig = ContractConfig(),
+    cfg: ContractConfig | None = None,
 ) -> tuple[pd.DataFrame | None, str, list[str]]:
+    if cfg is None:
+        cfg = ContractConfig()
     diagnostics: list[str] = []
     active_fetchers = fetchers if fetchers is not None else build_default_fetchers()
 

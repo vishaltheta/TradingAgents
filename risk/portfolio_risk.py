@@ -1,3 +1,4 @@
+import contextlib
 import json
 import math
 import os
@@ -19,10 +20,8 @@ def write_json_atomic(path: pathlib.Path, payload: dict[str, Any]) -> None:
         os.replace(tmp, path)
     finally:
         if tmp.exists():
-            try:
+            with contextlib.suppress(OSError):
                 tmp.unlink()
-            except OSError:
-                pass
 
 def load_json_strict(path: pathlib.Path) -> tuple[Any, str | None]:
     if not path.exists():
