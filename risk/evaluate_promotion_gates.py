@@ -2,9 +2,11 @@
 """Evaluate shadow-mode promotion & demotion gates for LLM prompts and quant sleeves."""
 
 import argparse
+import datetime as dt
 import json
 import os
 import pathlib
+import sys
 import time
 import uuid
 
@@ -22,14 +24,49 @@ def atomic_write_json(path: pathlib.Path, payload: dict) -> None:
     os.replace(tmp, path)
 
 
-def load_json(path: pathlib.Path, default: dict) -> dict:
+def load_json(path: pathlib.Path, default: dict, *, strict: bool = False) -> dict:
     if not path.exists():
+        if strict:
+            raise FileNotFoundError(f"missing required JSON input: {path}")
         return default
     try:
         obj = json.loads(path.read_text(encoding="utf-8"))
-        return obj if isinstance(obj, dict) else default
-    except Exception:
+    except Exception as exc:
+        if strict:
+            raise ValueError(f"corrupt JSON input in {path}: {exc}") from exc
         return default
+    if not isinstance(obj, dict):
+        if strict:
+            raise ValueError(f"expected JSON object in {path}, got {type(obj).__name__}")
+        return default
+    return obj
+
+
+def _parse_utc_ts(raw: object) -> dt.datetime | None:
+    if not raw or not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = dt.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=dt.timezone.utc)
+    return parsed.astimezone(dt.timezone.utc)
+
+
+def check_freshness(payload: dict, label: str, max_age_hours: float | None, now_epoch: float) -> None:
+    if max_age_hours is None or max_age_hours <= 0:
+        return
+    ts_raw = payload.get("generated_at_utc") or payload.get("ts_utc") or payload.get("updated_at_utc")
+    parsed = _parse_utc_ts(ts_raw)
+    if parsed is None:
+        raise ValueError(f"{label} missing valid UTC timestamp for max_age_hours={max_age_hours}")
+    age_hours = (now_epoch - parsed.timestamp()) / 3600.0
+    if age_hours > max_age_hours:
+        raise ValueError(f"{label} is stale ({age_hours:.1f}h old > {max_age_hours:.1f}h max)")
 
 
 def main() -> int:
@@ -39,13 +76,26 @@ def main() -> int:
     parser.add_argument("--tca-report", default="logs/tca_feedback_report.json")
     parser.add_argument("--shadow-metrics", default="logs/shadow_sleeve_metrics.json")
     parser.add_argument("--out", default="logs/promotion_gates.json")
+    parser.add_argument("--strict", action="store_true", help="Fail closed on missing/corrupt required inputs")
+    parser.add_argument("--max-age-hours", type=float, default=None, help="Reject stale TCA/shadow inputs")
     args = parser.parse_args()
 
     root = pathlib.Path(args.root)
-    policy = load_json(root / args.policy, {})
-    tca = load_json(root / args.tca_report, {})
-    prior = load_json(root / args.out, {})
-    shadow = load_json(root / args.shadow_metrics, {"candidates": {}})
+    try:
+        policy = load_json(root / args.policy, {}, strict=args.strict)
+        tca = load_json(root / args.tca_report, {}, strict=args.strict)
+        shadow = load_json(root / args.shadow_metrics, {"candidates": {}}, strict=args.strict)
+        if args.strict and not policy:
+            raise ValueError(f"empty promotion policy: {root / args.policy}")
+        if args.strict and not isinstance(shadow.get("candidates"), dict):
+            raise ValueError(f"shadow metrics missing candidates map: {root / args.shadow_metrics}")
+        now_epoch = time.time()
+        check_freshness(tca, "tca_report", args.max_age_hours, now_epoch)
+        check_freshness(shadow, "shadow_metrics", args.max_age_hours, now_epoch)
+    except Exception as exc:
+        print(f"ERROR: fail-closed gate check failed: {exc}", file=sys.stderr)
+        return 2
+    prior = load_json(root / args.out, {}, strict=False)
 
     gate = policy.get("shadow_gate", {})
     tiers = policy.get("cap_tiers", [])
