@@ -82,7 +82,9 @@ select = ["E", "W", "F", "I", "B", "UP", "C4", "SIM"]
 ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
-"**/__init__.py" = ["F401"]   # intentional re-exports
+"**/__init__.py" = ["F401"]
+"tests/*.py" = ["E402"]
+"screener.py" = ["E402"]   # intentional re-exports
 
 [tool.ruff.lint.isort]
 # Keep multiple aliased names from one module in a single combined import block
