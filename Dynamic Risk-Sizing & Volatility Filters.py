@@ -4,7 +4,7 @@ def calculate_atr_targets(price, df_historical, period=14):
     df['high_low'] = df['high'] - df['low']
     df['high_close'] = (df['high'] - df['close'].shift()).abs()
     df['low_close'] = (df['low'] - df['close'].shift()).abs()
-    
+
     tr = df[['high_low', 'high_close', 'low_close']].max(axis=1)
     atr = tr.rolling(period).mean().iloc[-1]
 

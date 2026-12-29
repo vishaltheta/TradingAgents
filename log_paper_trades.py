@@ -1,11 +1,12 @@
-import json
 import csv
+import json
 import os
 from datetime import datetime
 
+
 def parse_and_log():
     try:
-        with open("market_signals.json", "r") as f:
+        with open("market_signals.json") as f:
             candidates = json.load(f)
     except FileNotFoundError:
         print("Error: market_signals.json not found. Run screener.py first.")
@@ -15,7 +16,7 @@ def parse_and_log():
     file_exists = os.path.isfile(csv_file)
 
     fieldnames = [
-        "timestamp", "ticker", "category", "quant_score", 
+        "timestamp", "ticker", "category", "quant_score",
         "entry_target_eur", "stop_loss_eur", "take_profit_eur", "status"
     ]
 
@@ -31,7 +32,7 @@ def parse_and_log():
             price = float(c.get("price", 0.0))
             # Calculate ATR targets based on Strategy 3 parameters
             # 1.5x ATR Risk, 3.0x ATR Reward (~1:2 R/R ratio)
-            atr_est = round(price * 0.05, 2) 
+            atr_est = round(price * 0.05, 2)
             stop_loss = round(price - (1.5 * atr_est), 2)
             take_profit = round(price + (3.0 * atr_est), 2)
 

@@ -1,11 +1,13 @@
-from tca_preview_gate import build_order_context, persist_entry_tca, persist_exit_tca
 import json
 import os
 import sys
 from datetime import datetime
+
 import pandas as pd
 import yfinance as yf
+
 from quant_guards import validate_live_price
+from tca_preview_gate import build_order_context, persist_entry_tca, persist_exit_tca
 
 JOURNAL_FILE = "trade_journal.json"
 SIGNALS_FILE = "market_signals.json"
@@ -22,7 +24,7 @@ STALE_ZERO_VOL_DAYS = 5
 def load_journal() -> dict:
     if os.path.exists(JOURNAL_FILE):
         try:
-            with open(JOURNAL_FILE, "r") as f:
+            with open(JOURNAL_FILE) as f:
                 return json.load(f)
         except Exception:
             pass
@@ -51,7 +53,7 @@ def load_mvo_weights() -> dict[str, float]:
     if not os.path.exists(MVO_PLAN_FILE):
         return {}
     try:
-        with open(MVO_PLAN_FILE, "r") as f:
+        with open(MVO_PLAN_FILE) as f:
             plan = json.load(f)
         raw_weights = plan.get("mean_variance", {}).get("weights", {})
         return {str(k): float(v) for k, v in raw_weights.items()}
@@ -138,7 +140,7 @@ def auto_paper_trade():
     }
 
     try:
-        with open(SIGNALS_FILE, "r") as f:
+        with open(SIGNALS_FILE) as f:
             signals = json.load(f)
     except Exception as e:
         print(f"[Error] Failed reading signals: {e}")

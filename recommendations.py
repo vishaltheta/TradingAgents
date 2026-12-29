@@ -1,16 +1,16 @@
 import json
+
+# Silence all yfinance console noise
+import json as _rec_json
 import logging
 import math
 import warnings
-from pathlib import Path
+from pathlib import Path, Path as _rec_Path
+
 import numpy as np
 import yfinance as yf
+
 from quant_guards import check_ohlcv_hygiene
-
-# Silence all yfinance console noise
-
-import json as _rec_json
-from pathlib import Path as _rec_Path
 
 _MIN_LIVE_QUANT_SCORE = 70.0
 _GUARD_STATUS_PATH = _rec_Path("live_guard_status.json")
@@ -375,7 +375,7 @@ def generate_execution_report(
     scale_mvo_target_by_regime: bool = False,
 ):
     try:
-        with open(signals_file, "r", encoding="utf-8") as f:
+        with open(signals_file, encoding="utf-8") as f:
             candidates = json.load(f)
     except Exception as e:
         print(f"[Error] Could not load signals: {e}")

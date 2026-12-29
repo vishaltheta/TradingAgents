@@ -4,7 +4,7 @@ import pytest
 
 
 def test_oms_happy_and_partial_lifecycle() -> None:
-    from risk.oms_lifecycle import OrderState, OmsOrder  # adjust import to your module
+    from risk.oms_lifecycle import OmsOrder, OrderState  # adjust import to your module
 
     order = OmsOrder(client_order_id="cid-1", broker="alpaca", symbol="AAPL", qty=10)
     assert order.state == OrderState.CREATED
@@ -17,7 +17,7 @@ def test_oms_happy_and_partial_lifecycle() -> None:
 
 
 def test_terminal_states_block_transitions() -> None:
-    from risk.oms_lifecycle import InvalidOrderTransition, OrderState, OmsOrder
+    from risk.oms_lifecycle import InvalidOrderTransition, OmsOrder, OrderState
 
     for terminal in (OrderState.FILLED, OrderState.CANCELLED, OrderState.REJECTED):
         order = OmsOrder(client_order_id=f"cid-{terminal.value}", broker="ibkr", symbol="MSFT", qty=5)
@@ -44,7 +44,7 @@ def test_exit_code_assertions_0_1_2() -> None:
     assert map_exit_code(config_or_safety_error=False, rejected_or_partial_unfilled=False, states=[OrderState.REJECTED]) == 1
     assert map_exit_code(config_or_safety_error=True, rejected_or_partial_unfilled=False, states=[OrderState.CREATED]) == 2
 def test_idempotent_replay_does_not_duplicate_history() -> None:
-    from risk.oms_lifecycle import OrderState, OmsOrder
+    from risk.oms_lifecycle import OmsOrder, OrderState
 
     order = OmsOrder(client_order_id="cid-idem", broker="alpaca", symbol="AAPL", qty=10)
     order.transition(OrderState.ROUTED, reason="submit")
@@ -55,7 +55,7 @@ def test_idempotent_replay_does_not_duplicate_history() -> None:
 
 
 def test_partial_fill_boundaries_and_cancel_reject_races() -> None:
-    from risk.oms_lifecycle import InvalidOrderTransition, OrderState, OmsOrder
+    from risk.oms_lifecycle import InvalidOrderTransition, OmsOrder, OrderState
 
     # Partial -> Partial -> FILLED (zero/fractional boundary)
     order = OmsOrder(client_order_id="cid-partial", broker="ibkr", symbol="MSFT", qty=10.0)

@@ -1,5 +1,6 @@
 import json
 import os
+
 import numpy as np
 import pandas as pd
 import yfinance as yf
@@ -19,7 +20,7 @@ def main():
         print(f"[Error] '{JOURNAL_FILE}' not found.")
         return
 
-    with open(JOURNAL_FILE, "r") as f:
+    with open(JOURNAL_FILE) as f:
         journal = json.load(f)
 
     trades = journal.get("trades", [])
@@ -131,7 +132,7 @@ def main():
     shadow_matured = 0
     if os.path.exists(SHADOW_FILE):
         try:
-            with open(SHADOW_FILE, "r", encoding="utf-8") as sf:
+            with open(SHADOW_FILE, encoding="utf-8") as sf:
                 s_recs = json.load(sf)
             if isinstance(s_recs, list):
                 for rec in s_recs:

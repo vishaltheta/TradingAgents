@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from dataclasses import asdict
 import pathlib
+from dataclasses import asdict
 from typing import Any
 
 from execution_microstructure import OrderContext, estimate_microstructure

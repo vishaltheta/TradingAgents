@@ -1,12 +1,14 @@
 import json
-from datetime import datetime
 import logging
 import os
 import warnings
+from datetime import datetime
+
 import numpy as np
 import pandas as pd
 import yfinance as yf
 from scipy.optimize import minimize
+
 from quant_guards import check_ohlcv_hygiene
 
 logging.getLogger("yfinance").setLevel(logging.CRITICAL)
@@ -22,7 +24,7 @@ def load_open_position_tickers(journal_path: str = JOURNAL_FILE) -> list[str]:
     if not os.path.exists(journal_path):
         return []
     try:
-        with open(journal_path, "r", encoding="utf-8") as f:
+        with open(journal_path, encoding="utf-8") as f:
             journal = json.load(f)
         open_syms = []
         for t in journal.get("trades", []):
@@ -43,7 +45,7 @@ def load_cooldown_tickers(
     if not os.path.exists(journal_path):
         return set()
     try:
-        with open(journal_path, "r", encoding="utf-8") as f:
+        with open(journal_path, encoding="utf-8") as f:
             journal = json.load(f)
         today = ref_date or datetime.now()
         blocked = set()
@@ -71,7 +73,7 @@ def load_candidate_tickers(max_tickers: int = 8, cooldown_days: int = 7) -> list
     for path in [SIGNALS_FILE, MR_FILE]:
         if os.path.exists(path):
             try:
-                with open(path, "r", encoding="utf-8") as f:
+                with open(path, encoding="utf-8") as f:
                     data = json.load(f)
                 for row in data:
                     sym = str(row.get("ticker", "")).strip().upper()
@@ -93,7 +95,7 @@ def load_closed_trade_pnls(journal_path: str = JOURNAL_FILE) -> list[float]:
     if not os.path.exists(journal_path):
         return []
     try:
-        with open(journal_path, "r") as f:
+        with open(journal_path) as f:
             journal = json.load(f)
         pnls = []
         for t in journal.get("trades", []):

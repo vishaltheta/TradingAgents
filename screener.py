@@ -9,17 +9,16 @@ def normalize_yfinance_ticker(ticker: str) -> str:
 import glob
 import json
 import os
-import warnings
+import re
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import yfinance as yf
-from quant_guards import check_ohlcv_hygiene, _should_skip_empty_signal_overwrite
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 
-
+from quant_guards import _should_skip_empty_signal_overwrite, check_ohlcv_hygiene
 from signals import evaluate_ticker_signals
-from pathlib import Path
-import re
 
 DATA_DIR = "./data"
 OUTPUT_FILE = "market_signals.json"
@@ -344,6 +343,7 @@ if __name__ == "__main__":
 # === PILLAR1_PIT_FEEDS ===
 import os as _os
 from datetime import datetime as _dt, timezone as _tz
+
 from data_contracts import ContractConfig as _ContractConfig
 from data_feeds import fetch_bars_with_fallback as _fetch_bars_with_fallback
 from market_store import MarketStore as _MarketStore

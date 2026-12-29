@@ -1,5 +1,6 @@
 import json
 import os
+
 import pandas as pd
 
 PLAN_FILE = "portfolio_mc_plan.json"
@@ -11,7 +12,7 @@ def main():
         print(f"[Error] '{PLAN_FILE}' not found. Run ./run_pipeline.sh first.")
         return
 
-    with open(PLAN_FILE, "r") as f:
+    with open(PLAN_FILE) as f:
         plan = json.load(f)
 
     mvo = plan.get("mean_variance", {})

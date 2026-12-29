@@ -42,7 +42,7 @@ def test_open_positions_normalization() -> None:
         try:
             mod = importlib.import_module(mod_name)
             if hasattr(mod, "_normalize_open_positions"):
-                fn = getattr(mod, "_normalize_open_positions")
+                fn = mod._normalize_open_positions
                 break
         except Exception:
             continue

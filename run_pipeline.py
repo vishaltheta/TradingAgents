@@ -2,11 +2,10 @@ from __future__ import annotations
 
 import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import time
-
+from pathlib import Path
 
 GUARD_STATUS_FILE = Path("live_guard_status.json")
 RECOMMENDATIONS_FILE = Path("buy_recommendations.md")
@@ -64,6 +63,7 @@ def run_mean_reversion_step(
     min_avg_dollar_volume: float | None = None,
 ):
     import os
+
     from mean_reversion_screener import run_mean_reversion_scan
 
     env_vol = os.environ.get("MR_MIN_AVG_VOLUME", "").strip()

@@ -1,12 +1,11 @@
 import json
-import os
 import math
+import os
 import pathlib
 import sys
 import time
 import uuid
 from typing import Any
-
 
 
 def write_json_atomic(path: pathlib.Path, payload: dict[str, Any]) -> None:

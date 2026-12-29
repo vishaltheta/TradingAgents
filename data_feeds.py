@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import os
-from typing import Callable
+from collections.abc import Callable
 from urllib.parse import quote
+
 import pandas as pd
 import requests
 

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import ast
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent

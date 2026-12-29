@@ -2,6 +2,7 @@ import json
 import os
 import warnings
 from datetime import datetime, timedelta
+
 import numpy as np
 import pandas as pd
 import yfinance as yf
@@ -25,7 +26,7 @@ def load_snapshots() -> list[dict]:
     if not os.path.exists(SNAPSHOTS_FILE):
         return []
     try:
-        with open(SNAPSHOTS_FILE, "r", encoding="utf-8") as f:
+        with open(SNAPSHOTS_FILE, encoding="utf-8") as f:
             data = json.load(f)
         return data if isinstance(data, list) else []
     except Exception:
@@ -62,7 +63,7 @@ def record_daily_snapshot(run_date_str: str | None = None) -> int:
         return 0
 
     try:
-        with open(SIGNALS_FILE, "r", encoding="utf-8") as f:
+        with open(SIGNALS_FILE, encoding="utf-8") as f:
             signals = json.load(f)
     except Exception as e:
         print(f"[ShadowEval] Failed reading '{SIGNALS_FILE}': {e}")

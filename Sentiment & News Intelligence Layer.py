@@ -1,11 +1,12 @@
 from openbb import obb
 
+
 def verify_news_sentiment(ticker):
     """Checks overall headline sentiment for a target ticker."""
     try:
         # Fetch recent world/equity news via OpenBB data providers
         news_df = obb.news.world(symbol=ticker, limit=10, provider="tiingo").to_df()
-        
+
         if news_df.empty:
             return "NEUTRAL"
 

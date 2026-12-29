@@ -6,8 +6,8 @@ import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-import pytest
 
+import pytest
 
 # --- Adapter helpers (swap for your real broker_router / OMS / PIT imports) ---
 
