@@ -20,9 +20,19 @@ def _write_json(path: Path, payload: object) -> None:
 def _assert_close(actual: float, expected: float, tol: float = 1e-2, label: str = "") -> None:
     if not math.isclose(actual, expected, abs_tol=tol):
         raise AssertionError(f"{label}: expected {expected}, got {actual}")
-import pytest
+try:
+    import pytest  # type: ignore
+except ModuleNotFoundError:  # pragma: no cover
+    pytest = None  # type: ignore
 
-@pytest.fixture
+
+def _fixture(fn):
+    if pytest is not None:
+        return pytest.fixture(fn)
+    return fn
+
+
+@_fixture
 def base_dir(tmp_path: Path) -> Path:
     return tmp_path
 
@@ -138,19 +148,6 @@ def test_manual_kill_switch_lock_survives_reconciliation(base_dir: Path) -> None
     assert guard["kill_switch_tripped"] is True
     assert guard["allow_new_entries"] is False
 
-
-def main() -> None:
-    with tempfile.TemporaryDirectory() as tmp:
-        d = Path(tmp)
-        test_catches_and_repairs_fx_cash_and_slot_drift(d)
-    with tempfile.TemporaryDirectory() as tmp:
-        d = Path(tmp)
-        test_manual_kill_switch_lock_survives_reconciliation(d)
-    print("PASS: all state reconciliation invariant tests succeeded")
-
-
-if __name__ == "__main__":
-    main()
 
 # --- threshold parity checks (8% drawdown / 5% weekly loss) ---
 def test_drawdown_and_weekly_loss_thresholds_match_kill_switch(tmp_path: Path) -> None:
@@ -273,3 +270,20 @@ def test_daily_loss_threshold_matches_kill_switch() -> None:
     sig = inspect.signature(state_reconciler.reconcile_state)
     default_daily = sig.parameters["daily_loss_limit_pct"].default
     assert default_daily == state_reconciler.MAX_DAILY_LOSS_PCT
+
+
+def main() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        test_catches_and_repairs_fx_cash_and_slot_drift(d)
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp)
+        test_manual_kill_switch_lock_survives_reconciliation(d)
+    with tempfile.TemporaryDirectory() as tmp:
+        test_drawdown_and_weekly_loss_thresholds_match_kill_switch(Path(tmp))
+    test_daily_loss_threshold_matches_kill_switch()
+    print("PASS: all state reconciliation invariant tests succeeded")
+
+
+if __name__ == "__main__":
+    main()
