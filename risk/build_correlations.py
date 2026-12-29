@@ -155,6 +155,7 @@ def _attach_correlation_preflight(
 
 
 def main() -> int:
+    raw_syms: set[str] = set()
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", default=str(ROOT))
     parser.add_argument("--bars-glob", default="warehouse/bars/**/*.parquet")
@@ -225,7 +226,7 @@ def main() -> int:
     _attach_correlation_preflight(
         payload,
         min_periods=args.min_overlap_obs,
-        source_tickers=sorted(raw_syms) if "raw_syms" in locals() else syms,
+        source_tickers=sorted(raw_syms) or syms,
         series_by_sym=series_by_sym,
         files_count=len(files),
     )
