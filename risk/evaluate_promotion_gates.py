@@ -158,7 +158,7 @@ def main() -> int:
             failures.append("prompt_hash_changed")
 
         days_in_tier = float(metrics.get("days_in_current_tier", 0.0))
-        required_days = float((tiers[min(prev_idx + 1, len(tiers) - 1)].get("min_days_in_prior_tier", 0))) if tiers else 0.0
+        required_days = float(tiers[min(prev_idx + 1, len(tiers) - 1)].get("min_days_in_prior_tier", 0)) if tiers else 0.0
 
         if hit_quarantine and policy.get("demotion", {}).get("quarantined_hypothesis_forces_tier") in tier_order:
             next_idx = tier_order.index(policy["demotion"]["quarantined_hypothesis_forces_tier"])
