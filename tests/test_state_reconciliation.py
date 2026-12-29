@@ -151,8 +151,9 @@ def test_manual_kill_switch_lock_survives_reconciliation(base_dir: Path) -> None
 
 # --- threshold parity checks (8% drawdown / 5% weekly loss) ---
 def test_drawdown_and_weekly_loss_thresholds_match_kill_switch(tmp_path: Path) -> None:
-    from datetime import datetime, timezone
     import json
+    from datetime import datetime, timezone
+
     import state_reconciler
 
     assert state_reconciler.MAX_DRAWDOWN_PCT == 8.0
@@ -262,6 +263,7 @@ def test_drawdown_and_weekly_loss_thresholds_match_kill_switch(tmp_path: Path) -
 
 def test_daily_loss_threshold_matches_kill_switch() -> None:
     import inspect
+
     import live_kill_switch
     import state_reconciler
 
