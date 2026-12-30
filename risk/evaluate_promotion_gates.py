@@ -78,6 +78,7 @@ def main() -> int:
     parser.add_argument("--out", default="logs/promotion_gates.json")
     parser.add_argument("--strict", action="store_true", help="Fail closed on missing/corrupt required inputs")
     parser.add_argument("--max-age-hours", type=float, default=None, help="Reject stale TCA/shadow inputs")
+    parser.add_argument("--walk-forward-report", default="logs/walk_forward_report.json", help="Walk-forward OOS report JSON")
     args = parser.parse_args()
 
     root = pathlib.Path(args.root)
@@ -85,6 +86,8 @@ def main() -> int:
         policy = load_json(root / args.policy, {}, strict=args.strict)
         tca = load_json(root / args.tca_report, {}, strict=args.strict)
         shadow = load_json(root / args.shadow_metrics, {"candidates": {}}, strict=args.strict)
+        wf_path = root / args.walk_forward_report
+        wf = load_json(wf_path, {}, strict=args.strict) if wf_path.exists() else {}
         if args.strict and not policy:
             raise ValueError(f"empty promotion policy: {root / args.policy}")
         if args.strict and not isinstance(shadow.get("candidates"), dict):
@@ -92,6 +95,15 @@ def main() -> int:
         now_epoch = time.time()
         check_freshness(tca, "tca_report", args.max_age_hours, now_epoch)
         check_freshness(shadow, "shadow_metrics", args.max_age_hours, now_epoch)
+        wf_hyps = wf.get("hypotheses") if isinstance(wf, dict) else None
+        if isinstance(wf.get("passed_oos_gate"), bool):
+            wf_oos_passed = wf["passed_oos_gate"]
+        elif isinstance((wf.get("walk_forward") or {}), dict) and isinstance((wf.get("walk_forward") or {}).get("passed_oos_gate"), bool):
+            wf_oos_passed = (wf.get("walk_forward") or {})["passed_oos_gate"]
+        elif isinstance(wf_hyps, list) and wf_hyps:
+            wf_oos_passed = any(bool((h or {}).get("promoted")) for h in wf_hyps)
+        else:
+            wf_oos_passed = False
     except Exception as exc:
         print(f"ERROR: fail-closed gate check failed: {exc}", file=sys.stderr)
         return 2
@@ -142,6 +154,8 @@ def main() -> int:
             failures.append("slippage_bps")
         if abs(min_linked_mae) > float(gate.get("max_abs_mae_bps", 150.0)):
             failures.append("mae_bps")
+        if gate.get("require_walk_forward_oos_gate", True) and not wf_oos_passed:
+            failures.append("walk_forward_oos_gate")
 
         prompt_hash = str(metrics.get("prompt_hash") or "").strip()
         prev_prompt_hash = str(prev.get("prompt_hash") or "").strip()

@@ -102,19 +102,21 @@ def main() -> int:
                 sleeve_col = "sleeve" if "sleeve" in cols else ("strategy" if "strategy" in cols else None)
                 hyp_col = "hypothesis_id" if "hypothesis_id" in cols else None
                 status_col = "status" if "status" in cols else None
-                run_col = "run_id" if "run_id" in cols else None
+                run_col = "run_id" if "run_id" in cols else ("run_date" if "run_date" in cols else None)
+                has_quarantine = "quarantine_reason" in cols
 
                 select_sleeve = f"COALESCE(NULLIF(TRIM(CAST({sleeve_col} AS TEXT)), ''), 'default_sleeve')" if sleeve_col else "'default_sleeve'"
                 select_hyp = f"NULLIF(TRIM(CAST({hyp_col} AS TEXT)), '')" if hyp_col else "NULL"
                 select_status = f"UPPER(COALESCE(CAST({status_col} AS TEXT), ''))" if status_col else "''"
                 select_run = f"COUNT(DISTINCT {run_col})" if run_col else "COUNT(*)"
 
+                quarantine_filter = "NULLIF(TRIM(COALESCE(quarantine_reason, '')), '') IS NULL" if has_quarantine else "1=1"
                 rows = con.execute(
                     f"""
                     SELECT
                         {select_sleeve} AS sleeve,
                         COUNT(*) AS total_orders,
-                        SUM(CASE WHEN {select_status} IN ('FILLED', 'PARTIAL', 'EXECUTED') THEN 1 ELSE 0 END) AS fills,
+                        SUM(CASE WHEN {select_status} IN ('FILLED', 'FILLED_SIMULATED', 'PARTIAL', 'EXECUTED') AND {quarantine_filter} THEN 1 ELSE 0 END) AS fills,
                         SUM(CASE WHEN {select_hyp} IS NOT NULL THEN 1 ELSE 0 END) AS attributed_orders,
                         {select_run} AS distinct_runs,
                         GROUP_CONCAT(DISTINCT {select_hyp}) AS hyps_csv

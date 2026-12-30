@@ -26,14 +26,21 @@ def load_quarantine_state(
             return {"__ALL__"}, {}
         return set(), {}
 
-    quarantined = {str(s) for s in (doc.get("quarantined_strategies") or [])}
+    quarantined = {
+        str(s)
+        for s in (
+            list(doc.get("quarantined_strategies") or [])
+            + list(doc.get("quarantined_hypothesis_ids") or [])
+        )
+    }
     multipliers: dict[str, float] = {}
-    strategies = doc.get("strategies") or {}
-    if isinstance(strategies, dict):
-        for strat, meta in strategies.items():
-            if isinstance(meta, dict) and "sizing_multiplier" in meta:
-                with contextlib.suppress(TypeError, ValueError):
-                    multipliers[str(strat)] = float(meta["sizing_multiplier"])
+    for section_key in ("hypotheses", "strategies"):
+        section = doc.get(section_key) or {}
+        if isinstance(section, dict):
+            for key, meta in section.items():
+                if isinstance(meta, dict) and "sizing_multiplier" in meta:
+                    with contextlib.suppress(TypeError, ValueError):
+                        multipliers.setdefault(str(key), float(meta["sizing_multiplier"]))
     return quarantined, multipliers
 
 
@@ -49,7 +56,12 @@ def route_approved_orders(
         tca_report_path,
         fail_closed_if_missing=fail_closed_if_missing_tca,
     )
-    paper_exec_enabled = os.getenv("ENABLE_PAPER_EXEC", "0").strip().lower() in ("1", "true", "yes", "on")
+    paper_exec_enabled = os.getenv("ENABLE_PAPER_EXEC", "0").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    )
 
     skipped: list[dict[str, Any]] = []
     routed: list[dict[str, Any]] = []
@@ -67,21 +79,27 @@ def route_approved_orders(
                     "ticker": ticker,
                     "strategy": strategy,
                     "hypothesis_id": hypothesis_id or None,
-                    "reason": "tca_report_missing_or_corrupt" if "__ALL__" in quarantined else "quarantined_strategy",
+                    "reason": "tca_report_missing_or_corrupt"
+                    if "__ALL__" in quarantined
+                    else "quarantined_strategy",
                 }
             )
             continue
 
         mult = multipliers.get(hypothesis_id, multipliers.get(strategy, 1.0))
         if mult <= 0.0:
-            skipped.append({"ticker": ticker, "strategy": strategy, "reason": "sizing_multiplier_zero"})
+            skipped.append(
+                {"ticker": ticker, "strategy": strategy, "reason": "sizing_multiplier_zero"}
+            )
             continue
 
         adjusted = dict(order)
         raw_shares = float(order.get("shares", 0.0) or 0.0)
         adjusted["shares"] = max(0, int(raw_shares * mult))
         if adjusted["shares"] <= 0:
-            skipped.append({"ticker": ticker, "strategy": strategy, "reason": "adjusted_shares_zero"})
+            skipped.append(
+                {"ticker": ticker, "strategy": strategy, "reason": "adjusted_shares_zero"}
+            )
             continue
 
         plan = plan_order_execution(adjusted, cfg=exec_cfg)
@@ -152,8 +170,12 @@ def evaluate_and_route(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Route risk-gate approved orders after TCA quarantine filter")
-    parser.add_argument("--orders-json", required=True, help="JSON list of approved orders or {'orders': [...]}")
+    parser = argparse.ArgumentParser(
+        description="Route risk-gate approved orders after TCA quarantine filter"
+    )
+    parser.add_argument(
+        "--orders-json", required=True, help="JSON list of approved orders or {'orders': [...]}"
+    )
     parser.add_argument("--tca-report", default="logs/tca_feedback_report.json")
     parser.add_argument("--broker", default="ibkr", choices=["ibkr", "alpaca", "ibkr_or_alpaca"])
     parser.add_argument("--collar-bps", type=float, default=25.0)

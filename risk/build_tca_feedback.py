@@ -62,6 +62,9 @@ def main() -> int:
     tca_files = sorted(glob.glob(str(root / args.tca_glob), recursive=True))
     bar_files = sorted(glob.glob(str(root / args.bars_glob), recursive=True))
 
+    # Exclude preview snapshots so they cannot double-count dated partitions.
+    tca_files = [p for p in tca_files if "_attributed_preview" not in pathlib.Path(p).parts]
+
     now_utc = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     con = duckdb.connect(":memory:")
 
@@ -79,17 +82,29 @@ def main() -> int:
                 return name if name in tca_cols else fallback
 
             hyp_expr = expr("hypothesis_id", "CAST(NULL AS VARCHAR)")
+            strat_expr = expr("strategy_id", "CAST(NULL AS VARCHAR)")
             ticker_expr = expr("ticker", "CAST(NULL AS VARCHAR)")
             side_expr = expr("side", "'BUY'")
             fill_expr = expr("fill_price", "CAST(NULL AS DOUBLE)")
             ref_expr = expr("price_ref", "fill_price")
             slip_expr = expr("slippage_bps", "CAST(NULL AS DOUBLE)")
             ts_expr = expr("coalesce(CAST(created_at_utc AS VARCHAR), CAST(run_date AS VARCHAR), '')", "''")
+            attr_expr = f"""
+                COALESCE(
+                    NULLIF(TRIM(CAST({hyp_expr} AS VARCHAR)), ''),
+                    CASE
+                        WHEN UPPER(TRIM(COALESCE(CAST({strat_expr} AS VARCHAR), ''))) IN ('', 'DEFAULT', 'UNATTRIBUTED')
+                            THEN NULL
+                        ELSE TRIM(CAST({strat_expr} AS VARCHAR))
+                    END,
+                    'UNATTRIBUTED'
+                )
+            """
 
             sql = f"""
             WITH fills AS (
                 SELECT
-                    COALESCE(NULLIF(TRIM(CAST({hyp_expr} AS VARCHAR)), ''), 'UNATTRIBUTED') AS hypothesis_id,
+                    {attr_expr} AS hypothesis_id,
                     UPPER(TRIM(CAST({ticker_expr} AS VARCHAR))) AS ticker,
                     UPPER(TRIM(COALESCE(CAST({side_expr} AS VARCHAR), 'BUY'))) AS side,
                     CAST({fill_expr} AS DOUBLE) AS fill_price,
@@ -97,7 +112,7 @@ def main() -> int:
                     CAST({slip_expr} AS DOUBLE) AS slippage_bps,
                     {ts_expr} AS ts,
                     ROW_NUMBER() OVER (
-                        PARTITION BY COALESCE(NULLIF(TRIM(CAST({hyp_expr} AS VARCHAR)), ''), 'UNATTRIBUTED')
+                        PARTITION BY {attr_expr}
                         ORDER BY {ts_expr} DESC
                     ) AS rn
                 FROM read_parquet(?, union_by_name=true)
