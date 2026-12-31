@@ -226,7 +226,10 @@ def main() -> int:
     finally:
         con.close()
 
-    hypotheses_out = dict(prior_hyp)
+    hypotheses_out = {
+        k: v for k, v in prior_hyp.items()
+        if k != "UNATTRIBUTED"
+    }
     for hyp_id, entry in rows:
         hypotheses_out[hyp_id] = entry
 
