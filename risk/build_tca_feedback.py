@@ -40,6 +40,28 @@ def load_existing_report(path: pathlib.Path) -> dict:
         return {}
 
 
+def _norm_date(raw: object) -> str | None:
+    if raw is None:
+        return None
+    s = str(raw).strip()
+    return s[:10] if len(s) >= 10 else None
+
+
+def _compute_fill_excursion_bps(
+    side: str, fill_price: float, bar_low: float, bar_high: float
+) -> tuple[float, float]:
+    if fill_price <= 0:
+        raise ValueError("fill_price must be positive")
+    side_norm = (side or "BUY").strip().upper()
+    if side_norm in {"SELL", "SHORT"}:
+        mfe_bps = (fill_price - bar_low) / fill_price * 10000.0
+        mae_bps = (fill_price - bar_high) / fill_price * 10000.0
+    else:
+        mfe_bps = (bar_high - fill_price) / fill_price * 10000.0
+        mae_bps = (bar_low - fill_price) / fill_price * 10000.0
+    return mfe_bps, mae_bps
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Build bounded TCA feedback report.")
     parser.add_argument("--root", default=str(ROOT))
@@ -120,6 +142,15 @@ def main() -> int:
             ),
             windowed AS (
                 SELECT * FROM fills WHERE rn <= ?
+            ),
+            fill_rows AS (
+                SELECT
+                    hypothesis_id,
+                    ticker,
+                    side,
+                    fill_price,
+                    COALESCE(NULLIF(SUBSTR(CAST(run_date AS VARCHAR), 1, 10), ''), SUBSTR(CAST(ts AS VARCHAR), 1, 10)) AS day
+                FROM windowed
             )
             SELECT
                 hypothesis_id,
@@ -165,22 +196,94 @@ def main() -> int:
                         [bar_files],
                     ).fetchall()
                     bars_by_ticker = {t: (lo, hi) for t, lo, hi in b_rows if t}
+            bars_by_ticker_date = {}
+            if bar_files:
+                bar_cols = {
+                    r[0]
+                    for r in con.execute(
+                        "SELECT name FROM (DESCRIBE SELECT * FROM read_parquet(?, union_by_name=true))"
+                        if False
+                        else "DESCRIBE SELECT * FROM read_parquet(?, union_by_name=true)",
+                        [bar_files],
+                    ).fetchall()
+                }
+                date_col = next((c for c in ("run_date", "date", "trade_date", "bar_date", "ts", "timestamp") if c in bar_cols), None)
+                if date_col and {"ticker", "low", "high"}.issubset(bar_cols):
+                    d_rows = con.execute(
+                        f"""
+                        SELECT
+                            UPPER(TRIM(CAST(ticker AS VARCHAR))) AS ticker,
+                            SUBSTR(CAST({date_col} AS VARCHAR), 1, 10) AS day,
+                            MIN(CAST(low AS DOUBLE)) AS lo,
+                            MAX(CAST(high AS DOUBLE)) AS hi
+                        FROM read_parquet(?, union_by_name=true)
+                        WHERE ticker IS NOT NULL AND low IS NOT NULL AND high IS NOT NULL
+                        GROUP BY 1, 2
+                        """,
+                        [bar_files],
+                    ).fetchall()
+                    bars_by_ticker_date = {
+                        (t, d): (lo, hi)
+                        for t, d, lo, hi in d_rows
+                        if t and d and len(d) >= 10
+                    }
 
             for hyp_id, n_fills, mean_slip, min_fill, max_fill, tickers_csv in raw_stats:
                 mean_slip_val = float(mean_slip) if mean_slip is not None and not math.isnan(mean_slip) else 0.0
                 t_list = [x for x in (tickers_csv or "").split(",") if x]
 
-                # Approximate MFE/MAE in bps from fill vs bar high/low range when available
+                # Compute per-fill side-aware MFE/MAE in bps scoped to same-day bars when available
                 mfe_bps = None
                 mae_bps = None
-                if t_list and bars_by_ticker and min_fill and max_fill:
+                if bars_by_ticker_date:
+                    fill_details = con.execute(
+                        """
+                        SELECT
+                            hypothesis_id,
+                            ticker,
+                            side,
+                            fill_price,
+                            COALESCE(NULLIF(SUBSTR(CAST(run_date AS VARCHAR), 1, 10), ''), SUBSTR(CAST(ts AS VARCHAR), 1, 10)) AS day
+                        FROM (
+                            SELECT
+                                *,
+                                ROW_NUMBER() OVER (
+                                    PARTITION BY hypothesis_id
+                                    ORDER BY ts DESC
+                                ) AS rn
+                            FROM (
+                                SELECT
+                                    {attr_expr} AS hypothesis_id,
+                                    UPPER(TRIM(CAST({ticker_expr} AS VARCHAR))) AS ticker,
+                                    UPPER(TRIM(COALESCE(CAST({side_expr} AS VARCHAR), 'BUY'))) AS side,
+                                    CAST({fill_expr} AS DOUBLE) AS fill_price,
+                                    run_date,
+                                    {ts_expr} AS ts
+                                FROM read_parquet(?, union_by_name=true)
+                                WHERE {fill_expr} IS NOT NULL
+                            )
+                        )
+                        WHERE hypothesis_id = ? AND rn <= ?
+                        """.format(
+                            attr_expr=attr_expr,
+                            ticker_expr=ticker_expr,
+                            side_expr=side_expr,
+                            fill_expr=fill_expr,
+                            ts_expr=ts_expr,
+                        ),
+                        [tca_files, hyp_id, args.window_fills],
+                    ).fetchall()
                     mfe_samples, mae_samples = [], []
-                    for t in t_list:
-                        if t in bars_by_ticker:
-                            lo, hi = bars_by_ticker[t]
-                            if lo and hi and min_fill > 0:
-                                mae_samples.append((lo - min_fill) / min_fill * 10000.0)
-                                mfe_samples.append((hi - min_fill) / min_fill * 10000.0)
+                    for _, f_ticker, f_side, f_price, f_day in fill_details:
+                        bar = bars_by_ticker_date.get((f_ticker, f_day))
+                        if not bar or f_price is None or float(f_price) <= 0:
+                            continue
+                        lo, hi = bar
+                        if lo is None or hi is None:
+                            continue
+                        f_mfe, f_mae = _compute_fill_excursion_bps(f_side, float(f_price), float(lo), float(hi))
+                        mfe_samples.append(f_mfe)
+                        mae_samples.append(f_mae)
                     if mfe_samples:
                         mfe_bps = round(max(mfe_samples), 2)
                         mae_bps = round(min(mae_samples), 2)
