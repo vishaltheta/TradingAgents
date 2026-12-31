@@ -132,10 +132,18 @@ def main() -> int:
         max_linked_slip = max(
             [float((hypotheses.get(h) or {}).get("rolling_slippage_bps", 0.0)) for h in linked_hyps] + [0.0]
         )
-        min_linked_mae = min(
-            [float((hypotheses.get(h) or {}).get("mae_bps", 0.0)) for h in linked_hyps if (hypotheses.get(h) or {}).get("mae_bps") is not None]
-            + [0.0]
-        )
+        min_mae_samples = int(gate.get("min_mae_samples", 5))
+        mae_values = []
+        for h in linked_hyps:
+            h_row = hypotheses.get(h) or {}
+            mae_val = h_row.get("mae_bps")
+            if mae_val is None:
+                continue
+            n_fills = int(h_row.get("n_fills", 0) or 0)
+            is_quarantined = bool(h_row.get("quarantined", False))
+            if is_quarantined or n_fills >= min_mae_samples:
+                mae_values.append(float(mae_val))
+        min_linked_mae = min(mae_values + [0.0])
 
         failures = []
         if int(metrics.get("shadow_runs", 0)) < int(gate.get("min_shadow_runs", 10)):
