@@ -1,17 +1,18 @@
-from pathlib import Path
 import argparse
 import json
-import os
-import pathlib
-import sys
-import sqlite3
-import uuid
-import duckdb
-
 
 # --- BEGIN TCA_EXECUTED_ORDERS_ENRICHMENT ---
 import json as _tca_json
+import os
+import pathlib
 import pathlib as _tca_pathlib
+import sqlite3
+import sys
+import uuid
+from pathlib import Path
+
+import duckdb
+
 
 def _tca_to_float(val):
     if val is None or val == "":
@@ -64,6 +65,7 @@ def _tca_load_order_index(root_dir):
     return by_key, by_tuple
 
 from urllib.parse import quote
+
 
 def _resolve_oms_sqlite_path(db_or_root: "Path") -> "Path":
     p = Path(db_or_root)
