@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "on_missing_telemetry": "veto",
+  "spread_bps": {
+    "passive_only_above": 8.0,
+    "veto_above": 20.0
+  },
+  "volatility_bps": {
+    "throttle_above": 120.0,
+    "veto_above": 250.0,
+    "min_size_mult": 0.25
+  },
+  "hypothesis_overrides": {
+    "HYP_2026-12-22_MEAN_REVERSION": {
+      "force_veto": true,
+      "reason": "quarantined"
+    }
+  }
+}

@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import json
+import math
+import pytest
+
+from risk.routing_guard_audit import (
+    append_ledger_entry_raw,
+    apply_routing_guard_to_sleeve,
+    build_ledger_guard_summary,
+)
+from risk.routing_guards import RoutingDecision, evaluate_routing_guards, load_routing_policy
+
+
+@pytest.fixture()
+def default_policy() -> dict:
+    return {
+        "version": 1,
+        "on_missing_telemetry": "veto",
+        "spread_bps": {
+            "passive_only_above": 8.0,
+            "veto_above": 20.0,
+        },
+        "volatility_bps": {
+            "throttle_above": 120.0,
+            "veto_above": 250.0,
+            "min_size_mult": 0.25,
+        },
+        "hypothesis_overrides": {
+            "HYP_2026-12-22_MEAN_REVERSION": {
+                "force_veto": True,
+                "reason": "quarantined",
+            }
+        },
+    }
+
+
+def test_quarantined_hypothesis_is_always_vetoed(default_policy: dict) -> None:
+    decision = evaluate_routing_guards(
+        hypothesis_id="HYP_2026-12-22_MEAN_REVERSION",
+        spread_bps=1.0,
+        vol_bps=10.0,
+        policy=default_policy,
+    )
+    assert decision == RoutingDecision(False, "VETO", 0.0, ("quarantined",))
+
+
+def test_clean_telemetry_allows_full_size(default_policy: dict) -> None:
+    decision = evaluate_routing_guards(
+        hypothesis_id="HYP_2026-12-14_VCP",
+        spread_bps=8.0,
+        vol_bps=120.0,
+        policy=default_policy,
+    )
+    assert decision.allowed is True
+    assert decision.route_mode == "ALLOW"
+    assert decision.size_mult == pytest.approx(1.0)
+    assert decision.reasons == ()
+
+
+def test_spread_between_passive_and_veto_routes_passive_only(default_policy: dict) -> None:
+    decision = evaluate_routing_guards(
+        hypothesis_id="HYP_2026-12-14_VCP",
+        spread_bps=12.5,
+        vol_bps=80.0,
+        policy=default_policy,
+    )
+    assert decision.allowed is True
+    assert decision.route_mode == "PASSIVE_ONLY"
+    assert decision.size_mult == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("bad_spread", [20.1, 50.0, -1.0, math.nan, math.inf, None, True])
+def test_spread_veto_and_invalid_telemetry_fail_closed(default_policy: dict, bad_spread) -> None:
+    decision = evaluate_routing_guards(
+        hypothesis_id="HYP_2026-12-14_VCP",
+        spread_bps=bad_spread,
+        vol_bps=60.0,
+        policy=default_policy,
+    )
+    assert decision.allowed is False
+    assert decision.route_mode == "VETO"
+    assert decision.size_mult == 0.0
+
+
+@pytest.mark.parametrize("bad_vol", [250.1, 400.0, -5.0, math.nan, math.inf, None, False])
+def test_volatility_veto_and_missing_telemetry_fail_closed(default_policy: dict, bad_vol) -> None:
+    decision = evaluate_routing_guards(
+        hypothesis_id="HYP_2026-12-14_VCP",
+        spread_bps=4.0,
+        vol_bps=bad_vol,
+        policy=default_policy,
+    )
+    assert decision.allowed is False
+    assert decision.route_mode == "VETO"
+    assert decision.size_mult == 0.0
+
+
+def test_volatility_throttling_scales_size_mult_within_bounds(default_policy: dict) -> None:
+    mid = evaluate_routing_guards(
+        hypothesis_id="HYP_2026-12-14_VCP",
+        spread_bps=4.0,
+        vol_bps=185.0,
+        policy=default_policy,
+    )
+    assert mid.allowed is True
+    assert mid.route_mode == "THROTTLED"
+    assert 0.25 < mid.size_mult < 1.0
+
+
+def test_load_routing_policy_missing_file_defaults_fail_closed(tmp_path) -> None:
+    policy = load_routing_policy(tmp_path / "does_not_exist.json")
+    assert policy["on_missing_telemetry"] == "veto"
+
+
+def test_audit_helpers_and_raw_append(tmp_path, monkeypatch, default_policy: dict) -> None:
+    policy_file = tmp_path / "routing_guards.json"
+    policy_file.write_text(json.dumps(default_policy), encoding="utf-8")
+
+    alloc_q, rec_q = apply_routing_guard_to_sleeve(
+        hypothesis_id="HYP_2026-12-22_MEAN_REVERSION",
+        base_allocation_pct=10.0,
+        spread_bps=2.0,
+        vol_bps=50.0,
+        policy_path=policy_file,
+    )
+    alloc_v, rec_v = apply_routing_guard_to_sleeve(
+        hypothesis_id="HYP_2026-12-14_VCP",
+        base_allocation_pct=15.0,
+        spread_bps=None,
+        vol_bps=80.0,
+        policy_path=policy_file,
+    )
+    assert alloc_q == 0.0 and alloc_v == 0.0
+
+    summary = build_ledger_guard_summary(
+        {
+            "HYP_2026-12-22_MEAN_REVERSION": rec_q,
+            "HYP_2026-12-14_VCP": rec_v,
+        }
+    )
+    assert summary["routing_guard_vetoes"] == [
+        "HYP_2026-12-14_VCP",
+        "HYP_2026-12-22_MEAN_REVERSION",
+    ]
+    assert len(summary["routing_guard_digest"]) == 16
+
+    ledger = tmp_path / "ledger.jsonl"
+    raw_first = '{"z":1,"a":2}\n'
+    ledger.write_text(raw_first, encoding="utf-8")
+    append_ledger_entry_raw(ledger, {"session": "cycle_1", **summary})
+    lines = ledger.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == '{"z":1,"a":2}'
+    assert json.loads(lines[1])["session"] == "cycle_1"

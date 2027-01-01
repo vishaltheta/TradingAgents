@@ -11,6 +11,11 @@ import sys
 import time
 import uuid
 
+from risk.routing_guard_audit import (
+    apply_routing_guard_to_sleeve,
+    build_ledger_guard_summary,
+)
+
 ROOT = pathlib.Path("/Users/vishalsharma/TradingAgents")
 
 
@@ -181,11 +186,37 @@ def main() -> int:
         }
 
     out_path = root / args.out
+    guard_records: dict[str, dict[str, object]] = {}
+    guarded_allocations: dict[str, float] = {}
+    candidate_map = candidates if isinstance(locals().get("candidates"), dict) else {}
+    for hyp_id, entry in candidate_map.items():
+        base_alloc = float(entry.get("allocation_pct", entry.get("target_allocation_pct", 0.0)) or 0.0)
+        spread_bps = entry.get("spread_bps")
+        vol_bps = entry.get("vol_bps")
+        guarded_alloc, audit_record = apply_routing_guard_to_sleeve(
+            hypothesis_id=str(hyp_id),
+            base_allocation_pct=base_alloc,
+            spread_bps=spread_bps,
+            vol_bps=vol_bps,
+            policy_path=root / "config" / "routing_guards.json",
+        )
+        guarded_allocations[str(hyp_id)] = guarded_alloc
+        guard_records[str(hyp_id)] = audit_record
+        if isinstance(entry, dict):
+            entry["routing_guard"] = audit_record
+            entry["guarded_allocation_pct"] = guarded_alloc
+    guard_summary = build_ledger_guard_summary(guard_records)
     payload = {
         "updated_at_utc": now_utc,
         "oms_db": args.oms_db,
         "candidates": candidates,
     }
+    if "routing_guards" not in payload:
+        payload["routing_guards"] = {
+            "summary": guard_summary,
+            "guarded_allocations_pct": guarded_allocations,
+            "sleeves": guard_records,
+        }
     atomic_write_json(out_path, payload)
     print(f"Wrote {out_path}: candidates={len(candidates)}")
 
