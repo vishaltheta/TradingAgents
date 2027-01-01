@@ -174,8 +174,6 @@ def main() -> int:
             """
             raw_stats = con.execute(sql, [tca_files, args.window_fills]).fetchall()
 
-            # Optional excursion enrichment from bars.parquet when ticker & close exist
-            bars_by_ticker = {}
             if bar_files:
                 bar_cols = {
                     r[0]
@@ -186,7 +184,7 @@ def main() -> int:
                 if {"ticker", "close"}.issubset(bar_cols):
                     high_col = "high" if "high" in bar_cols else "close"
                     low_col = "low" if "low" in bar_cols else "close"
-                    b_rows = con.execute(
+                    con.execute(
                         f"""
                         SELECT UPPER(TRIM(ticker)) AS ticker, MIN({low_col}) AS lo, MAX({high_col}) AS hi
                         FROM read_parquet(?, union_by_name=true)
@@ -195,7 +193,6 @@ def main() -> int:
                         """,
                         [bar_files],
                     ).fetchall()
-                    bars_by_ticker = {t: (lo, hi) for t, lo, hi in b_rows if t}
             bars_by_ticker_date = {}
             if bar_files:
                 bar_cols = {
@@ -228,7 +225,7 @@ def main() -> int:
                         if t and d and len(d) >= 10
                     }
 
-            for hyp_id, n_fills, mean_slip, min_fill, max_fill, tickers_csv in raw_stats:
+            for hyp_id, n_fills, mean_slip, _min_fill, _max_fill, tickers_csv in raw_stats:
                 mean_slip_val = float(mean_slip) if mean_slip is not None and not math.isnan(mean_slip) else 0.0
                 t_list = [x for x in (tickers_csv or "").split(",") if x]
 
@@ -237,7 +234,7 @@ def main() -> int:
                 mae_bps = None
                 if bars_by_ticker_date:
                     fill_details = con.execute(
-                        """
+                        f"""
                         SELECT
                             hypothesis_id,
                             ticker,
@@ -264,13 +261,7 @@ def main() -> int:
                             )
                         )
                         WHERE hypothesis_id = ? AND rn <= ?
-                        """.format(
-                            attr_expr=attr_expr,
-                            ticker_expr=ticker_expr,
-                            side_expr=side_expr,
-                            fill_expr=fill_expr,
-                            ts_expr=ts_expr,
-                        ),
+                        """,
                         [tca_files, hyp_id, args.window_fills],
                     ).fetchall()
                     mfe_samples, mae_samples = [], []
