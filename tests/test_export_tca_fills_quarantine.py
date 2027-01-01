@@ -115,7 +115,7 @@ def test_export_skips_quarantined_idempotency_keys(tmp_path: Path, monkeypatch, 
 
     assert rc == 0
     assert "FILTER: skipped 1 quarantined fill row(s)" in out
-    assert mod._tca_load_quarantined_keys(tmp_path) == {"2026-12-22:NESR:BUY"}
+    assert mod._tca_load_quarantined_keys(tmp_path)["keys"] == {"2026-12-22:NESR:BUY"}
 
     out_parquet = tmp_path / "warehouse" / "tca_fills" / f"run_date={run_date}" / "fills.parquet"
     assert out_parquet.exists()
