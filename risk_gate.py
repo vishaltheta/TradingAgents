@@ -45,8 +45,10 @@ def evaluate_orders(
     weekly_pnl_pct: float,
     regime_posture: str = "RISK_ON",
     journal_path: str | Path = "trade_journal.json",
-    limits: RiskLimits = RiskLimits(),
+    limits: RiskLimits | None = None,
 ) -> RiskDecision:
+    if limits is None:
+        limits = RiskLimits()
     decision = RiskDecision()
     state = _load_journal_state(Path(journal_path))
     trades = state.get("trades") or []

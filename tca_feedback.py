@@ -129,8 +129,10 @@ def _extract_trade_shortfall(trade: dict[str, Any]) -> dict[str, Any]:
 
 def analyze_journal(
     journal_path: str | Path = "trade_journal.json",
-    thresholds: QuarantineThresholds = QuarantineThresholds(),
+    thresholds: QuarantineThresholds | None = None,
 ) -> dict[str, Any]:
+    if thresholds is None:
+        thresholds = QuarantineThresholds()
     raw = json.loads(Path(journal_path).read_text(encoding="utf-8"))
     trades = raw.get("trades") if isinstance(raw, dict) else raw
     if not isinstance(trades, list):

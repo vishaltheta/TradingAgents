@@ -93,9 +93,11 @@ def run_walk_forward_suite(
     symbol: str = "SPY",
     as_of_date: str = "2026-12-21",
     lookback_days: int = 900,
-    cfg: WalkForwardConfig = WalkForwardConfig(),
+    cfg: WalkForwardConfig | None = None,
     allow_synthetic: bool = False,
 ) -> dict[str, Any]:
+    if cfg is None:
+        cfg = WalkForwardConfig()
     doc = yaml.safe_load(Path(hypotheses_path).read_text(encoding="utf-8"))
     hypotheses = doc.get("hypotheses") or []
 

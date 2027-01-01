@@ -172,6 +172,7 @@ if __name__ == "__main__":
 def test_mae_gate_ignores_low_sample_unquarantined_and_enforces_at_threshold(tmp_path, monkeypatch):
     import json
     import sys
+
     import risk.evaluate_promotion_gates as gate_mod
 
     root = tmp_path

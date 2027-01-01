@@ -38,8 +38,10 @@ def _flatten_columns(df: pd.DataFrame) -> pd.DataFrame:
 def validate_bars(
     df: pd.DataFrame,
     symbol: str,
-    cfg: ContractConfig = ContractConfig(),
+    cfg: ContractConfig | None = None,
 ) -> tuple[pd.DataFrame, ContractReport]:
+    if cfg is None:
+        cfg = ContractConfig()
     issues: list[str] = []
     if df is None or df.empty:
         return pd.DataFrame(), ContractReport(symbol, False, 0, 0, ["empty_dataframe"])

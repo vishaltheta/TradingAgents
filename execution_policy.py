@@ -15,12 +15,14 @@ class ExecutionConfig:
 
 def plan_order_execution(
     order: dict[str, Any],
-    cfg: ExecutionConfig = ExecutionConfig(),
+    cfg: ExecutionConfig | None = None,
 ) -> dict[str, Any]:
     """
     Broker-agnostic execution planner for graduating past ENABLE_PAPER_EXEC=0.
     Replaces naive market orders with collared limit orders or TWAP/time-sliced legs.
     """
+    if cfg is None:
+        cfg = ExecutionConfig()
     ticker = str(order.get("ticker", "")).upper()
     side = str(order.get("side", "BUY")).upper()
     shares = float(order.get("shares", 0.0) or 0.0)
