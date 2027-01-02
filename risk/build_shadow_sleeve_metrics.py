@@ -95,6 +95,62 @@ def _extract_tca_spread_proxy_bps(root: pathlib.Path, hypothesis_ids: list[str])
     return max(values) if values else None
 
 
+
+def _extract_warehouse_vol_bps(root: pathlib.Path, min_obs: int = 5) -> float | None:
+    """Compute fail-closed median daily realized vol (bps) from warehouse/bars Parquet files."""
+    bars_root = root / "warehouse" / "bars"
+    if not bars_root.exists():
+        return None
+    files = sorted(p for p in bars_root.rglob("*.parquet") if p.is_file() and not p.name.startswith("."))
+    if not files:
+        return None
+    try:
+        import duckdb, math
+    except Exception:
+        return None
+
+    con = duckdb.connect()
+    rows = []
+    try:
+        for f in files:
+            try:
+                cols = [r[0].lower() for r in con.execute(f"DESCRIBE SELECT * FROM read_parquet('{f}')").fetchall()]
+                sym = next((c for c in ("symbol", "ticker", "asset") if c in cols), None)
+                dt = next((c for c in ("date", "dt", "bar_date", "as_of", "as_of_date", "session_date", "timestamp", "ts", "datetime") if c in cols), None)
+                px = next((c for c in ("close", "adj_close", "c", "px_close", "last") if c in cols), None)
+                if not (sym and px):
+                    continue
+                dt_expr = f"CAST({dt} AS VARCHAR)" if dt else f"'{f.parent.name.replace('run_date=', '')}'"
+                q = f"SELECT CAST({sym} AS VARCHAR), {dt_expr}, CAST({px} AS DOUBLE) FROM read_parquet('{f}') WHERE {px} IS NOT NULL"
+                rows.extend(con.execute(q).fetchall())
+            except Exception:
+                continue
+    finally:
+        con.close()
+
+    by_sym: dict[str, list[tuple[str, float]]] = {}
+    for sym, dt, px in rows:
+        if isinstance(px, (int, float)) and not isinstance(px, bool) and px > 0 and math.isfinite(float(px)):
+            by_sym.setdefault(str(sym), []).append((str(dt), float(px)))
+
+    vols: list[float] = []
+    for pts in by_sym.values():
+        ordered = sorted(set(pts), key=lambda x: x[0])
+        rets = [math.log(ordered[i][1] / ordered[i - 1][1]) for i in range(1, len(ordered)) if ordered[i - 1][1] > 0]
+        if len(rets) >= min_obs:
+            mean = sum(rets) / len(rets)
+            var = sum((r - mean) ** 2 for r in rets) / (len(rets) - 1)
+            vol_bps = math.sqrt(var) * 10000.0
+            if math.isfinite(vol_bps) and vol_bps >= 0:
+                vols.append(vol_bps)
+
+    if not vols:
+        return None
+    vols.sort()
+    mid = len(vols) // 2
+    val = vols[mid] if len(vols) % 2 else 0.5 * (vols[mid - 1] + vols[mid])
+    return round(val, 2)
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", default=str(ROOT))
@@ -214,7 +270,17 @@ def main() -> int:
         vol_bps = entry.get("vol_bps")
         hyp_ids = list((candidates.get(sleeve) or {}).get("hypothesis_ids") or [])
         tca_spread_proxy = _extract_tca_spread_proxy_bps(root, hyp_ids)
-        vol_bps = entry.get("vol_bps") if isinstance(entry, dict) else None
+        raw_vol = entry.get("vol_bps") if isinstance(entry, dict) else None
+        warehouse_vol_proxy = _extract_warehouse_vol_bps(root)
+        if raw_vol is not None:
+            vol_bps = raw_vol
+            vol_source = "candidate"
+        elif warehouse_vol_proxy is not None:
+            vol_bps = warehouse_vol_proxy
+            vol_source = "warehouse_bars_realized_vol_bps"
+        else:
+            vol_bps = None
+            vol_source = "missing"
         raw_spread = entry.get("spread_bps") if isinstance(entry, dict) else None
         if raw_spread is not None:
             spread_bps = raw_spread
@@ -228,7 +294,7 @@ def main() -> int:
         if sleeve in candidates and isinstance(candidates[sleeve], dict):
             candidates[sleeve]["telemetry_sources"] = {
                 "spread_bps": spread_source,
-                "vol_bps": "candidate" if vol_bps is not None else "missing",
+                "vol_bps": vol_source,
             }
         guarded_alloc, audit_record = apply_routing_guard_to_sleeve(
             hypothesis_id=str(hyp_id),

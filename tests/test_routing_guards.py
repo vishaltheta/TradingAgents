@@ -209,3 +209,53 @@ def test_tca_spread_proxy_with_missing_vol_bps_forces_veto(tmp_path):
     assert audit_record["size_mult"] == 0.0
     assert audit_record["telemetry_present"] is False
     assert audit_record["guarded_allocation_pct"] == 0.0
+
+
+def test_extract_warehouse_vol_bps_fallback_and_missing_fail_closed(tmp_path):
+    from pathlib import Path
+    from risk.build_shadow_sleeve_metrics import _extract_warehouse_vol_bps
+    from risk.routing_guard_audit import apply_routing_guard_to_sleeve
+
+    # Missing warehouse/bars returns None and stays fail-closed (VETO)
+    assert _extract_warehouse_vol_bps(tmp_path) is None
+    alloc, audit = apply_routing_guard_to_sleeve(
+        spread_bps=4.0,
+        vol_bps=None,
+        base_allocation_pct=10.0,
+        hypothesis_id="HYP_2026-12-22_MEAN_REVERSION",
+        policy_path=Path("config/routing_guards.json"),
+    )
+    assert alloc == 0.0
+    assert audit["allowed"] is False
+    assert audit["telemetry_present"] is False
+
+    # Valid parquet bars produce finite positive realized vol in bps
+    try:
+        import duckdb
+    except Exception:
+        return
+    bar_dir = tmp_path / "warehouse" / "bars" / "run_date=2026-12-22"
+    bar_dir.mkdir(parents=True, exist_ok=True)
+    parquet_file = bar_dir / "bars.parquet"
+    con = duckdb.connect()
+    try:
+        con.execute(
+            f"""
+            COPY (
+                SELECT * FROM (VALUES
+                    ('AAA', '2026-12-15', 100.0),
+                    ('AAA', '2026-12-16', 102.0),
+                    ('AAA', '2026-12-17', 99.0),
+                    ('AAA', '2026-12-18', 103.0),
+                    ('AAA', '2026-12-21', 101.0),
+                    ('AAA', '2026-12-22', 104.0)
+                ) AS t(symbol, date, close)
+            ) TO '{parquet_file}' (FORMAT PARQUET)
+            """
+        )
+    finally:
+        con.close()
+
+    vol_bps = _extract_warehouse_vol_bps(tmp_path, min_obs=3)
+    assert vol_bps is not None
+    assert vol_bps > 0.0
