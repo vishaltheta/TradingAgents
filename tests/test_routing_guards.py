@@ -152,3 +152,60 @@ def test_audit_helpers_and_raw_append(tmp_path, monkeypatch, default_policy: dic
     lines = ledger.read_text(encoding="utf-8").splitlines()
     assert lines[0] == '{"z":1,"a":2}'
     assert json.loads(lines[1])["session"] == "cycle_1"
+
+
+def test_tca_spread_proxy_with_missing_vol_bps_forces_veto(tmp_path):
+    import json
+    from risk import build_shadow_sleeve_metrics
+    from risk.routing_guard_audit import apply_routing_guard_to_sleeve
+
+    logs_dir = tmp_path / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    tca_report = {
+        "hypotheses": {
+            "HYP_2026-12-14_VCP": {"rolling_slippage_bps": 4.5},
+            "HYP_2026-12-22_MEAN_REVERSION": {"rolling_slippage_bps": 9.25},
+        }
+    }
+    (logs_dir / "tca_feedback_report.json").write_text(
+        json.dumps(tca_report), encoding="utf-8"
+    )
+
+    policy_path = tmp_path / "routing_guards.json"
+    policy_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "on_missing_telemetry": "veto",
+                "spread_bps": {"passive_only_above": 8.0, "veto_above": 20.0},
+                "volatility_bps": {
+                    "throttle_above": 120.0,
+                    "veto_above": 250.0,
+                    "min_size_mult": 0.25,
+                },
+                "hypothesis_overrides": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    spread_proxy = build_shadow_sleeve_metrics._extract_tca_spread_proxy_bps(
+        tmp_path,
+        ["HYP_2026-12-14_VCP", "HYP_2026-12-22_MEAN_REVERSION"],
+    )
+    assert spread_proxy == 9.25
+
+    guarded_alloc, audit_record = apply_routing_guard_to_sleeve(
+        hypothesis_id="default_sleeve",
+        base_allocation_pct=10.0,
+        spread_bps=spread_proxy,
+        vol_bps=None,
+        policy_path=policy_path,
+    )
+
+    assert guarded_alloc == 0.0
+    assert audit_record["allowed"] is False
+    assert audit_record["route_mode"] == "VETO"
+    assert audit_record["size_mult"] == 0.0
+    assert audit_record["telemetry_present"] is False
+    assert audit_record["guarded_allocation_pct"] == 0.0

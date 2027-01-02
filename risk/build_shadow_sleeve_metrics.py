@@ -76,6 +76,25 @@ def load_sleeve_llm_telemetry(events_path: pathlib.Path, window: int = 200) -> d
         }
     return out
 
+def _extract_tca_spread_proxy_bps(root: pathlib.Path, hypothesis_ids: list[str]) -> float | None:
+    report_path = root / "logs" / "tca_feedback_report.json"
+    if not report_path.exists() or not hypothesis_ids:
+        return None
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+    hypotheses = report.get("hypotheses") or {}
+    values: list[float] = []
+    for hid in hypothesis_ids:
+        h = hypotheses.get(hid) or {}
+        slip = h.get("rolling_slippage_bps")
+        if isinstance(slip, (int, float)) and not isinstance(slip, bool) and slip >= 0:
+            values.append(float(slip))
+    return max(values) if values else None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", default=str(ROOT))
@@ -193,6 +212,24 @@ def main() -> int:
         base_alloc = float(entry.get("allocation_pct", entry.get("target_allocation_pct", 0.0)) or 0.0)
         spread_bps = entry.get("spread_bps")
         vol_bps = entry.get("vol_bps")
+        hyp_ids = list((candidates.get(sleeve) or {}).get("hypothesis_ids") or [])
+        tca_spread_proxy = _extract_tca_spread_proxy_bps(root, hyp_ids)
+        vol_bps = entry.get("vol_bps") if isinstance(entry, dict) else None
+        raw_spread = entry.get("spread_bps") if isinstance(entry, dict) else None
+        if raw_spread is not None:
+            spread_bps = raw_spread
+            spread_source = "candidate"
+        elif tca_spread_proxy is not None:
+            spread_bps = tca_spread_proxy
+            spread_source = "tca_rolling_slippage_bps_proxy"
+        else:
+            spread_bps = None
+            spread_source = "missing"
+        if sleeve in candidates and isinstance(candidates[sleeve], dict):
+            candidates[sleeve]["telemetry_sources"] = {
+                "spread_bps": spread_source,
+                "vol_bps": "candidate" if vol_bps is not None else "missing",
+            }
         guarded_alloc, audit_record = apply_routing_guard_to_sleeve(
             hypothesis_id=str(hyp_id),
             base_allocation_pct=base_alloc,
